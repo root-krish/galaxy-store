@@ -120,8 +120,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $email = trim((string) ($_POST['email'] ?? ''));
                 $phone = trim((string) ($_POST['phone'] ?? ''));
                 $password = (string) ($_POST['password'] ?? '');
-                if (mb_strlen($name) < 2 || !filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($phone) < 7 || mb_strlen($password) < 8) {
-                    throw new RuntimeException('Please complete every field with a valid email and an 8-character password.');
+                if (preg_match('/^[a-zA-Z\s]{3,50}$/D', $name) !== 1
+                    || !filter_var($email, FILTER_VALIDATE_EMAIL)
+                    || preg_match('/^[6-9][0-9]{9}$/D', $phone) !== 1
+                    || mb_strlen($password) < 8) {
+                    throw new RuntimeException('Use an alphabetic name, a valid 10-digit Indian mobile number, and an 8-character password.');
                 }
                 $user = store()->register(compact('name', 'email', 'phone', 'password'));
                 login_user($user);
@@ -140,7 +143,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         throw new RuntimeException('Please complete the delivery details before placing your order.');
                     }
                 }
-                if (!preg_match('/^\d{6}$/', (string) $_POST['postal_code'])) {
+                if (!preg_match('/^[1-9][0-9]{5}$/', (string) $_POST['postal_code'])) {
                     throw new RuntimeException('Please enter a valid 6-digit PIN code.');
                 }
                 $order = store()->createOrder($user, cart(), $_POST);
@@ -217,6 +220,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 flash('success', 'Category saved. You can now add gear to this category.');
                 redirect('admin', ['tab' => 'categories']);
 
+            case 'delete_category':
+                $actor = require_role('admin');
+                store()->deleteCategory((int) ($_POST['category_id'] ?? 0), $actor);
+                flash('success', 'Category deleted.');
+                redirect('admin', ['tab' => 'categories']);
+
+            case 'save_serviceable_pincode':
+                $actor = require_role('admin');
+                store()->saveServiceablePincode($_POST, $actor);
+                flash('success', 'Delivery PIN code saved.');
+                redirect('admin', ['tab' => 'settings']);
+
+            case 'toggle_serviceable_pincode':
+                $actor = require_role('admin');
+                store()->togglePincode((string) ($_POST['pincode'] ?? ''), $actor);
+                flash('success', 'Delivery PIN code status updated.');
+                redirect('admin', ['tab' => 'settings']);
+
+            case 'remove_serviceable_pincode':
+                $actor = require_role('admin');
+                store()->removePincode((string) ($_POST['pincode'] ?? ''), $actor);
+                flash('success', 'Delivery PIN code removed.');
+                redirect('admin', ['tab' => 'settings']);
+
+            case 'request_return':
+                $actor = require_role('customer');
+                store()->requestReturn((int) ($_POST['order_id'] ?? 0), $actor);
+                flash('success', 'Your return request has been submitted.');
+                redirect('account');
+
+            case 'update_return_status':
+                $actor = require_role('admin');
+                store()->updateReturnStatus((int) ($_POST['order_id'] ?? 0), (string) ($_POST['return_status'] ?? ''), $actor);
+                flash('success', 'Return status updated.');
+                redirect('admin', ['tab' => 'orders']);
+
             case 'update_admin_profile':
                 $actor = require_role('admin');
                 $updated = store()->updateAdminProfile($_POST, $actor);
@@ -240,6 +279,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $actor = require_role('customer');
                 store()->updateCustomerProfile($_POST, $actor);
                 flash('success', 'Your contact details have been updated.');
+                redirect('profile');
+
+            case 'change_customer_password':
+                $actor = require_role('customer');
+                $updated = store()->changeCustomerPassword($_POST, $actor);
+                $_SESSION['auth_version'] = (int) ($updated['auth_version'] ?? 0);
+                flash('success', 'Your password has been changed.');
                 redirect('profile');
 
             case 'update_delivery_partner':
@@ -315,7 +361,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             flash('error', $exception->getMessage());
         }
-        post_return_page(match ($action) { 'login' => 'login', 'register' => 'register', 'update_customer_profile' => 'profile', 'update_delivery_partner' => 'admin', 'set_demo_access' => 'admin', 'save_branding' => 'admin', 'reset_branding' => 'admin', 'create_delivery_partner' => 'admin', 'add_income' => 'admin', 'update_profile_photo' => 'profile', default => 'home' });
+        post_return_page(match ($action) { 'login' => 'login', 'register' => 'register', 'update_customer_profile' => 'profile', 'change_customer_password' => 'profile', 'update_delivery_partner' => 'admin', 'set_demo_access' => 'admin', 'save_branding' => 'admin', 'reset_branding' => 'admin', 'create_delivery_partner' => 'admin', 'add_income' => 'admin', 'update_profile_photo' => 'profile', 'request_return' => 'account', default => 'home' });
     }
 }
 

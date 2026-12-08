@@ -405,11 +405,11 @@ function render_checkout_page(array $user): void
             <section class="checkout-block">
                 <div class="form-block-heading"><span class="form-step">01</span><div><h2>Where should we deliver?</h2><p>We only share the delivery details with your assigned partner.</p></div></div>
                 <div class="form-grid two">
-                    <label>Recipient name<input name="recipient" required value="<?= h($user['name']) ?>" autocomplete="name"></label>
-                    <label>Phone number<input name="phone" required value="<?= h($user['phone']) ?>" inputmode="tel" autocomplete="tel"></label>
+                    <label>Recipient name<input name="recipient" required pattern="[A-Za-z\s]{3,50}" minlength="3" maxlength="50" value="<?= h($user['name']) ?>" autocomplete="name"></label>
+                    <label>Phone number<input name="phone" required pattern="[6-9][0-9]{9}" maxlength="10" value="<?= h(preg_replace('/[^0-9]/', '', $user['phone'])) ?>" inputmode="tel" autocomplete="tel"></label>
                     <label class="wide">Street address<input name="address" required placeholder="House number, street, area" autocomplete="street-address"></label>
                     <label>City<input name="city" required value="Kolkata" autocomplete="address-level2"></label>
-                    <label>PIN code<input name="postal_code" required pattern="[0-9]{6}" maxlength="6" placeholder="700000" inputmode="numeric" autocomplete="postal-code"></label>
+                    <label>PIN code<input name="postal_code" required pattern="[1-9][0-9]{5}" maxlength="6" placeholder="700001" inputmode="numeric" autocomplete="postal-code"></label>
                 </div>
             </section>
             <section class="checkout-block">
@@ -502,8 +502,8 @@ function render_register_page(): void
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="register"><input type="hidden" name="return_page" value="register">
                     <div class="form-grid two">
-                        <label>Full name<input type="text" name="name" required autocomplete="name" placeholder="Your name"></label>
-                        <label>Phone number<input type="tel" name="phone" required autocomplete="tel" placeholder="+91 98765 43210"></label>
+                        <label>Full name<input type="text" name="name" required pattern="[A-Za-z\s]{3,50}" minlength="3" maxlength="50" autocomplete="name" placeholder="Your name"></label>
+                        <label>Phone number<input type="tel" name="phone" required pattern="[6-9][0-9]{9}" maxlength="10" autocomplete="tel" placeholder="9876543210"></label>
                     </div>
                     <label>Email address<input type="email" name="email" required autocomplete="email" placeholder="you@example.com"></label>
                     <label>Create a password<input type="password" name="password" minlength="8" required autocomplete="new-password" placeholder="At least 8 characters"></label>
@@ -542,7 +542,7 @@ function render_account_page(array $user): void
                             <article class="customer-order-card">
                                 <div class="order-card-top"><div><span class="order-number"><?= h($order['number']) ?></span><small>Placed <?= h(format_date($order['created_at'], 'd M Y')) ?></small></div><span class="status-pill <?= h(status_tone($order['status'])) ?>"><?= h(status_label($order['status'])) ?></span></div>
                                 <div class="order-product-previews"><?php foreach (array_slice($order['lines'], 0, 4) as $line): ?><span><?= product_visual($line) ?></span><?php endforeach; ?><p><?= count($order['lines']) ?> item<?= count($order['lines']) === 1 ? '' : 's' ?> · <?= money((float) $order['grand_total']) ?></p></div>
-                                <div class="order-card-footer"><span class="tracking-copy">Tracking <b><?= h($order['tracking_code']) ?></b></span><div><a class="text-button" href="<?= h(url('invoice', ['id' => $order['id']])) ?>">View invoice</a><a class="button button-small button-dark" href="<?= h(url('invoice', ['id' => $order['id'], 'track' => 1])) ?>">Track order <span>→</span></a></div></div>
+                                <div class="order-card-footer"><span class="tracking-copy">Tracking <b><?= h($order['tracking_code']) ?></b></span><div><a class="text-button" href="<?= h(url('invoice', ['id' => $order['id']])) ?>">View invoice</a><a class="button button-small button-dark" href="<?= h(url('invoice', ['id' => $order['id'], 'track' => 1])) ?>">Track order <span>→</span></a><?php $deliveredAt = $order['delivered_at'] ?? null; $eligibleReturn = $order['status'] === 'delivered' && $deliveredAt && time() - strtotime($deliveredAt) <= 7*86400 && time() >= strtotime($deliveredAt) && ($order['return_status'] ?? 'None') === 'None'; if ($eligibleReturn): ?><form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="action" value="request_return"><input type="hidden" name="order_id" value="<?= (int) $order['id'] ?>"><button class="button button-small button-ghost" type="submit">Request return</button></form><?php elseif (($order['return_status'] ?? 'None') !== 'None'): ?><span class="status-pill"><?= h($order['return_status']) ?></span><?php endif; ?></div></div>
                             </article>
                         <?php endforeach; ?>
                     </div>

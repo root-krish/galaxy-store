@@ -50,6 +50,16 @@ function render_profile_page(array $user): void
                 <?php endif; ?>
                 <button class="button button-primary" type="submit">Save contact details</button>
             </form>
+            <?php if ($user['role'] === 'customer'): ?>
+            <form method="post" class="stacked-form password-settings-form">
+                <?= csrf_field() ?><input type="hidden" name="action" value="change_customer_password"><input type="hidden" name="return_page" value="profile">
+                <h2>Change password</h2>
+                <label>Current password<input type="password" name="current_password" required autocomplete="current-password"></label>
+                <label>New password<input type="password" name="password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
+                <label>Confirm new password<input type="password" name="confirm_password" required minlength="8" maxlength="72" autocomplete="new-password"></label>
+                <button class="button button-primary" type="submit">Change password</button>
+            </form>
+            <?php endif; ?>
         <?php elseif ($user['role'] === 'delivery'): ?>
             <p class="profile-contact-note">To change your name, email, phone number, or account password, contact the store administrator. You can update your photo below.</p>
         <?php endif; ?>
@@ -67,10 +77,12 @@ function render_profile_page(array $user): void
 
 function render_contact_fields(array $user): void
 {
+    $phoneDigits = preg_replace('/[^0-9]/', '', (string) ($user['phone'] ?? '')) ?? '';
+    if (str_starts_with($phoneDigits, '91') && strlen($phoneDigits) === 12) $phoneDigits = substr($phoneDigits, 2);
     ?>
-    <label>Full name<input name="name" required minlength="2" maxlength="120" autocomplete="name" value="<?= h($user['name'] ?? '') ?>"></label>
+    <label>Full name<input name="name" required pattern="[A-Za-z\s]{3,50}" minlength="3" maxlength="50" autocomplete="name" value="<?= h($user['name'] ?? '') ?>"></label>
     <label>Email address<input type="email" name="email" required maxlength="190" autocomplete="email" value="<?= h($user['email'] ?? '') ?>"></label>
-    <label>Phone number<input type="tel" name="phone" required minlength="7" maxlength="30" autocomplete="tel" value="<?= h($user['phone'] ?? '') ?>"></label>
+    <label>Phone number<input type="tel" name="phone" required pattern="[6-9][0-9]{9}" maxlength="10" autocomplete="tel" value="<?= h($phoneDigits) ?>"></label>
     <?php
 }
 
@@ -161,6 +173,10 @@ function render_branding_settings(): void
     ?>
     <div class="workspace-content-head"><div><p class="eyebrow">STORE SETTINGS</p><h2>Your shop, your identity.</h2><p>Update the name, logo, and colours used across your website and receipts.</p></div></div>
     <section class="admin-card demo-access-panel"><h3>Demo access</h3><p>Demo access is <strong><?= $settings['demo_access'] === '1' ? 'On' : 'Off' ?></strong>. Turning it off blocks all seeded demo accounts and ends their existing sessions. Create a personal administrator in Administrators first.</p><form method="post" class="finance-filters"><?= csrf_field() ?><input type="hidden" name="action" value="set_demo_access"><input type="hidden" name="return_page" value="admin"><input type="hidden" name="return_tab" value="settings"><label>Demo account access<select name="demo_access"><option value="1" <?= $settings['demo_access'] === '1' ? 'selected' : '' ?>>On</option><option value="0" <?= $settings['demo_access'] === '0' ? 'selected' : '' ?>>Off</option></select></label><button class="button button-primary" type="submit">Save demo access</button></form></section>
+    <section class="admin-card"><h3>Delivery PIN codes</h3><p>Customers can check out only for active PIN codes.</p>
+        <form method="post" class="finance-filters"><?= csrf_field() ?><input type="hidden" name="action" value="save_serviceable_pincode"><input type="hidden" name="return_page" value="admin"><input type="hidden" name="return_tab" value="settings"><label>PIN code<input name="pincode" required pattern="[1-9][0-9]{5}" maxlength="6" inputmode="numeric" placeholder="700001"></label><label>Status<select name="status"><option value="active">Active</option><option value="inactive">Inactive</option></select></label><button class="button button-primary" type="submit">Add or update PIN code</button></form>
+        <div class="table-scroll"><table class="admin-table"><thead><tr><th>PIN code</th><th>Status</th><th>Actions</th></tr></thead><tbody><?php foreach (store()->serviceablePincodes() as $entry): ?><tr><td><?= h($entry['pincode']) ?></td><td><?= h(ucfirst($entry['status'])) ?></td><td><form method="post" style="display:inline"><?php admin_form_fields('toggle_serviceable_pincode', 'settings'); ?><input type="hidden" name="pincode" value="<?= h($entry['pincode']) ?>"><button class="text-button" type="submit"><?= $entry['status'] === 'active' ? 'Deactivate' : 'Activate' ?></button></form> <form method="post" style="display:inline"><?php admin_form_fields('remove_serviceable_pincode', 'settings'); ?><input type="hidden" name="pincode" value="<?= h($entry['pincode']) ?>"><button class="text-button" type="submit">Remove</button></form></td></tr><?php endforeach; ?></tbody></table></div>
+    </section>
     <div class="admin-main-grid lower-grid">
         <section class="admin-card">
             <form method="post" enctype="multipart/form-data" class="stacked-form branding-form" data-branding-form>
