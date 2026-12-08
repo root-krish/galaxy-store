@@ -111,4 +111,80 @@ trait AdminOperations
             return $category;
         });
     }
+
+    public function deleteCategory(int $id, array $actor): void
+    {
+        $this->write(function (array &$data) use ($id, $actor): void {
+            $this->requireAdmin($data, $actor);
+            $category = $this->findById($data['categories'], $id);
+            if (!$category) throw new RuntimeException('Category not found.');
+            foreach ($data['products'] as $product) {
+                if ((int) $product['category_id'] === $id) {
+                    throw new RuntimeException('This category has linked products. Reassign or remove those products before deleting the category.');
+                }
+            }
+            $index = $this->findIndex($data['categories'], $id);
+            array_splice($data['categories'], $index, 1);
+        });
+    }
+
+    public function serviceablePincodes(): array
+    {
+        $data = $this->read();
+        $pincodes = $data['serviceable_pincodes'] ?? [];
+        usort($pincodes, static fn(array $a, array $b): int => strcmp($a['pincode'], $b['pincode']));
+        return $pincodes;
+    }
+
+    public function saveServiceablePincode(array $attributes, array $actor): array
+    {
+        return $this->write(function (array &$data) use ($attributes, $actor): array {
+            $this->requireAdmin($data, $actor);
+            $pincode = trim((string) ($attributes['pincode'] ?? ''));
+            if (preg_match('/^[1-9][0-9]{5}$/D', $pincode) !== 1) {
+                throw new RuntimeException('Enter a valid 6-digit PIN code.');
+            }
+            $status = (string) ($attributes['status'] ?? 'active');
+            if (!in_array($status, ['active', 'inactive'], true)) {
+                throw new RuntimeException('Choose active or inactive PIN code status.');
+            }
+            $data['serviceable_pincodes'] ??= [];
+            foreach ($data['serviceable_pincodes'] as &$entry) {
+                if ($entry['pincode'] === $pincode) {
+                    $entry['status'] = $status;
+                    $entry['updated_at'] = date('Y-m-d H:i:s');
+                    return $entry;
+                }
+            }
+            unset($entry);
+            $entry = ['id' => $this->nextId($data['serviceable_pincodes']), 'pincode' => $pincode, 'status' => $status, 'created_at' => date('Y-m-d H:i:s'), 'updated_at' => date('Y-m-d H:i:s')];
+            $data['serviceable_pincodes'][] = $entry;
+            return $entry;
+        });
+    }
+
+    public function togglePincode(string $pincode, array $actor): array
+    {
+        return $this->write(function (array &$data) use ($pincode, $actor): array {
+            $this->requireAdmin($data, $actor);
+            foreach ($data['serviceable_pincodes'] ?? [] as &$entry) {
+                if ($entry['pincode'] === $pincode) {
+                    $entry['status'] = $entry['status'] === 'active' ? 'inactive' : 'active';
+                    $entry['updated_at'] = date('Y-m-d H:i:s');
+                    return $entry;
+                }
+            }
+            throw new RuntimeException('PIN code not found.');
+        });
+    }
+
+    public function removePincode(string $pincode, array $actor): void
+    {
+        $this->write(function (array &$data) use ($pincode, $actor): void {
+            $this->requireAdmin($data, $actor);
+            $index = array_search($pincode, array_column($data['serviceable_pincodes'] ?? [], 'pincode'), true);
+            if ($index === false) throw new RuntimeException('PIN code not found.');
+            array_splice($data['serviceable_pincodes'], $index, 1);
+        });
+    }
 }

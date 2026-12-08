@@ -32,6 +32,10 @@ VALUES
 INSERT IGNORE INTO discounts (code, name, discount_type, discount_value, minimum_subtotal, is_active)
 VALUES ('GALAXY10', 'Galaxy welcome offer', 'percent', 10.00, 0, 1);
 
+INSERT IGNORE INTO serviceable_pincodes (pincode, status) VALUES
+  ('700001', 'active'),
+  ('700029', 'active');
+
 INSERT IGNORE INTO settings (setting_key, setting_value) VALUES
   ('tax_rate', '5'),
   ('shipping_fee', '79'),

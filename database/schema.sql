@@ -127,6 +127,8 @@ CREATE TABLE IF NOT EXISTS orders (
   order_status ENUM('placed', 'confirmed', 'packed', 'assigned', 'out_for_delivery', 'delivered', 'cancelled') NOT NULL DEFAULT 'placed',
   cancellation_reason VARCHAR(500) NULL,
   delivery_partner_id BIGINT UNSIGNED NULL,
+  delivered_at DATETIME NULL,
+  return_status ENUM('None', 'Requested', 'Approved', 'Rejected') NOT NULL DEFAULT 'None',
   placed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_orders_user FOREIGN KEY (user_id) REFERENCES users(id),
@@ -224,6 +226,14 @@ CREATE TABLE IF NOT EXISTS notifications (
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   CONSTRAINT fk_notifications_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE,
   INDEX idx_notifications_user_read (user_id, is_read, created_at)
+) ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS serviceable_pincodes (
+  pincode CHAR(6) PRIMARY KEY,
+  status ENUM('active', 'inactive') NOT NULL DEFAULT 'active',
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT chk_serviceable_pincode CHECK (pincode REGEXP '^[1-9][0-9]{5}$')
 ) ENGINE=InnoDB;
 
 CREATE TABLE IF NOT EXISTS settings (
