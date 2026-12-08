@@ -4,7 +4,7 @@ declare(strict_types=1);
 /** Transactional entity repository. Immutable snapshots and extension fields remain JSON. */
 final class PdoRepository
 {
-    private const TABLES = ['users', 'categories', 'products', 'orders', 'expenses', 'incomes', 'inventory_movements', 'notifications', 'user_account_events', 'serviceable_pincodes'];
+    private const TABLES = ['users', 'categories', 'products', 'orders', 'expenses', 'incomes', 'inventory_movements', 'notifications', 'user_account_events', 'serviceable_pincodes', 'catalog_events'];
     private PDO $db;
     public function __construct()
     {

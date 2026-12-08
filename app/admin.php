@@ -16,9 +16,82 @@ function category_visual(array $category): string
     return $asset ? '<img class="product-illustration" src="' . h($asset) . '" alt="" loading="lazy">' : h($icon);
 }
 
+function render_catalog_action_form(string $type, int $id, string $operation, string $summary, string $buttonLabel, bool $permanent = false): void
+{
+    ?>
+    <details class="catalog-action">
+        <summary><?= h($summary) ?></summary>
+        <form method="post" class="catalog-reason-form">
+            <?php admin_form_fields('manage_catalog_item', $type === 'category' ? 'categories' : 'products'); ?>
+            <input type="hidden" name="item_type" value="<?= h($type) ?>">
+            <input type="hidden" name="item_id" value="<?= $id ?>">
+            <input type="hidden" name="operation" value="<?= h($operation) ?>">
+            <label>Reason for this change<textarea name="reason" required minlength="5" maxlength="500" rows="2" placeholder="Enter at least 5 characters"></textarea></label>
+            <button class="text-button <?= $permanent ? 'danger-action' : '' ?>" type="submit" <?= $permanent ? 'onclick="return confirm(\'Permanently delete this item? This cannot be undone.\')"' : '' ?>><?= h($buttonLabel) ?></button>
+        </form>
+    </details>
+    <?php
+}
+
+function render_catalog_history(): void
+{
+    $events = store()->catalogEvents(20);
+    if (!$events) return;
+    ?>
+    <details class="admin-card catalog-history">
+        <summary>Recent catalog changes <span><?= count($events) ?></span></summary>
+        <div class="catalog-history-list">
+            <?php foreach ($events as $event): ?>
+                <article>
+                    <div><strong><?= h(ucfirst($event['item_type']) . ': ' . $event['item_name']) ?></strong><small><?= h(ucwords(str_replace('_', ' ', $event['action']))) ?> · <?= h($event['actor']) ?> · <?= h(format_date($event['created_at'], 'd M Y, H:i')) ?></small></div>
+                    <p><?= h($event['reason']) ?></p>
+                </article>
+            <?php endforeach; ?>
+        </div>
+    </details>
+    <?php
+}
+
+function render_category_admin_item(array $item, bool $hidden, array $productCounts): void
+{
+    $productCount = $productCounts[$item['id']]['total'] ?? 0;
+    $visibleProductCount = $productCounts[$item['id']]['active'] ?? 0;
+    ?>
+    <article class="catalog-admin-item <?= $hidden ? 'is-hidden' : '' ?>">
+        <span class="category-icon category-<?= h($item['color']) ?>"><?= category_visual($item) ?></span>
+        <div class="catalog-item-copy">
+            <strong><?= h($item['name']) ?></strong>
+            <small><?= $productCount ?> assigned product<?= $productCount === 1 ? '' : 's' ?><?= $hidden ? ' · category hidden' : ' · ' . $visibleProductCount . ' visible' ?></small>
+            <?php if ($hidden && !empty($item['archive_reason'])): ?><small class="catalog-reason-preview">Hidden: <?= h($item['archive_reason']) ?></small><?php endif; ?>
+            <a class="text-link" href="<?= h(url('admin', ['tab' => 'categories', 'edit_category' => $item['id']])) ?>">Edit category</a>
+        </div>
+        <?php if (!$hidden): ?><a class="button button-small button-ghost" href="<?= h(url('admin', ['tab' => 'products', 'category_id' => $item['id']])) ?>">+ Add gear</a><?php endif; ?>
+        <?php if ($hidden): ?>
+            <?php render_catalog_action_form('category', (int) $item['id'], 'unhide', 'Unhide', 'Restore category'); ?>
+            <?php if ($productCount === 0): ?>
+                <?php render_catalog_action_form('category', (int) $item['id'], 'permanent_delete', 'Delete permanently', 'Delete permanently', true); ?>
+            <?php else: ?>
+                <small class="catalog-delete-blocked">Reassign or permanently delete its products first.</small>
+            <?php endif; ?>
+        <?php else: ?>
+            <?php render_catalog_action_form('category', (int) $item['id'], 'hide', 'Hide', 'Hide category'); ?>
+        <?php endif; ?>
+    </article>
+    <?php
+}
+
 function render_categories_admin(): void
 {
     $category = store()->category((int) ($_GET['edit_category'] ?? 0));
+    $categories = store()->categories(true);
+    $productCounts = [];
+    foreach (store()->catalogProducts(true) as $product) {
+        $categoryId = (int) $product['category_id'];
+        $productCounts[$categoryId]['total'] = ($productCounts[$categoryId]['total'] ?? 0) + 1;
+        if ($product['is_active'] ?? true) $productCounts[$categoryId]['active'] = ($productCounts[$categoryId]['active'] ?? 0) + 1;
+    }
+    $visibleCategories = array_values(array_filter($categories, static fn(array $item): bool => $item['is_active'] ?? true));
+    $hiddenCategories = array_values(array_filter($categories, static fn(array $item): bool => !($item['is_active'] ?? true)));
     ?>
     <div class="workspace-content-head"><div><p class="eyebrow">CATEGORIES &amp; GEAR</p><h2><?= $category ? 'Edit a category.' : 'Make room for a new sport.' ?></h2><p>Create a category, choose its look, then add products to it.</p></div><a class="button button-ghost" href="<?= h(url('admin', ['tab' => 'categories'])) ?>">+ New category</a></div>
     <div class="admin-main-grid lower-grid">
@@ -33,11 +106,18 @@ function render_categories_admin(): void
             <button class="button button-primary" type="submit">Save category</button>
         </form></section>
         <section class="admin-card"><p class="eyebrow">YOUR COLLECTIONS</p><h3>Organise your equipment.</h3><div class="category-admin-list">
-            <?php foreach (store()->categories() as $item): ?>
-                <article><span class="category-icon category-<?= h($item['color']) ?>"><?= category_visual($item) ?></span><div><strong><?= h($item['name']) ?></strong><small><?= count(store()->products(null, (int) $item['id'])) ?> products</small><a class="text-link" href="<?= h(url('admin', ['tab' => 'categories', 'edit_category' => $item['id']])) ?>">Edit category</a></div><a class="button button-small button-ghost" href="<?= h(url('admin', ['tab' => 'products', 'category_id' => $item['id']])) ?>">+ Add gear</a><form method="post" style="display:inline"><?php admin_form_fields('delete_category', 'categories'); ?><input type="hidden" name="category_id" value="<?= (int) $item['id'] ?>"><button class="text-button" type="submit" onclick="return confirm('Delete this category? It must not contain products.')">Delete</button></form></article>
+            <?php foreach ($visibleCategories as $item): render_category_admin_item($item, false, $productCounts); ?>
             <?php endforeach; ?>
         </div></section>
+        <section class="admin-card catalog-hidden-panel">
+            <details>
+                <summary>Hidden categories <span><?= count($hiddenCategories) ?></span></summary>
+                <?php if ($hiddenCategories): ?><div class="category-admin-list"><?php foreach ($hiddenCategories as $item): render_category_admin_item($item, true, $productCounts); endforeach; ?></div>
+                <?php else: ?><p class="quiet-copy">Hidden categories will appear here and can be restored at any time.</p><?php endif; ?>
+            </details>
+        </section>
     </div>
+    <?php render_catalog_history(); ?>
     <?php
 }
 

@@ -15,6 +15,11 @@ function denied(callable $callback, string $message): void {
     throw new RuntimeException($message);
 }
 try {
+    verify(time_of_day_greeting(4) === 'Good evening' && time_of_day_greeting(5) === 'Good morning'
+        && time_of_day_greeting(11) === 'Good morning' && time_of_day_greeting(12) === 'Good afternoon'
+        && time_of_day_greeting(16) === 'Good afternoon' && time_of_day_greeting(17) === 'Good evening'
+        && time_of_day_greeting(23) === 'Good evening',
+        'Admin greeting follows local time, including overnight hours');
     $admin = $repository->user(1); $customer = $repository->user(2); $courier = $repository->user(3);
     $account = ['name' => 'Second Admin', 'email' => 'SECOND@example.com', 'phone' => '9876543210', 'password' => 'Second@123', 'role' => 'customer'];
     foreach ([$customer, $courier, ['id' => 999, 'role' => 'admin'], array_replace($customer, ['role' => 'admin'])] as $actor) denied(fn() => $repository->createAdministrator($account, $actor), 'Only persisted active admins may create administrators');
@@ -77,19 +82,46 @@ try {
     $gear = array_replace($repository->product(1), ['id' => 0, 'sku' => 'SWIM-001', 'name' => 'Swimming goggles', 'category_id' => $category['id'], 'visual' => '🏊', 'image_path' => $image, 'stock' => 10]);
     $product = $repository->saveProduct($gear);
     verify($repository->products(null, $category['id'])[0]['id'] === $product['id'] && $product['visual'] === '🏊', 'New gear uses newly created category and custom icon');
-    denied(fn() => $repository->deleteCategory($category['id'], $admin), 'Category deletion is blocked while products reference it');
-    denied(fn() => $repository->deleteProduct(5, $admin), 'Product deletion is blocked when an active order references it');
-    denied(fn() => $repository->deleteProduct($product['id'], $customer), 'Only admins can delete products');
-    $repository->deleteProduct($product['id'], $admin);
-    verify($repository->product($product['id']) === null, 'Admin can delete a product without active orders');
-    $repository->deleteCategory($category['id'], $admin);
-    verify($repository->category($category['id']) === null, 'Category becomes deletable after its product is removed');
-    $repository->deleteProduct(6, $admin);
+    denied(fn() => $repository->manageCatalogItem('product', $product['id'], 'hide', 'No permission here', $customer), 'Only admins can hide catalog items');
+    denied(fn() => $repository->manageCatalogItem('product', $product['id'], 'hide', '', $admin), 'Catalog changes require a reason');
+    denied(fn() => $repository->manageCatalogItem('product', $product['id'], 'unknown', 'Invalid operation', $admin), 'Catalog actions are explicitly allow-listed');
+    denied(fn() => $repository->manageCatalogItem('product', $product['id'], 'permanent_delete', 'Skip the archive', $admin), 'Permanent deletion requires the item to be hidden first');
+    $hiddenCategory = $repository->manageCatalogItem('category', $category['id'], 'hide', 'Seasonal range paused', $admin);
+    verify(!$hiddenCategory['is_active'] && !in_array($category['id'], array_column($repository->categories(), 'id'), true)
+        && $repository->products(null, $category['id']) === [], 'Hiding a category removes its products from the storefront');
+    verify($repository->publicProduct($product['id']) === null, 'Products assigned to a hidden category cannot be opened directly');
+    denied(fn() => $repository->toggleWishlist($customer, $product['id']), 'Products in hidden categories cannot be added to a wishlist');
+    denied(fn() => $repository->createOrder($customer, [$product['id'] => 1], ['recipient' => 'Ananya Roy', 'phone' => '9876543210', 'address' => '18 Lake View Road', 'city' => 'Kolkata', 'postal_code' => '700029', 'payment_method' => 'cod']), 'Products in hidden categories cannot be checked out');
+    denied(fn() => $repository->manageCatalogItem('category', $category['id'], 'permanent_delete', 'Remove category', $admin), 'Category deletion is blocked while products reference it');
+    $hiddenCategory = $repository->saveCategory(array_replace($hiddenCategory, ['name' => 'Water Sports Archive']), $admin);
+    verify(!$hiddenCategory['is_active'], 'Editing a hidden category preserves its hidden state');
+    $repository->manageCatalogItem('category', $category['id'], 'unhide', 'Seasonal range restored', $admin);
+    $hiddenProduct = $repository->manageCatalogItem('product', $product['id'], 'hide', 'Discontinued colorway', $admin);
+    verify(!$hiddenProduct['is_active'] && $repository->publicProduct($product['id']) === null
+        && count(array_filter($repository->catalogProducts(true), static fn(array $item): bool => (int) $item['id'] === (int) $product['id'])) === 1,
+        'Hidden products disappear from public lookup but remain in the admin archive');
+    $repository->saveProduct(array_replace($hiddenProduct, ['name' => 'Swimming goggles updated']));
+    verify(!$repository->product($product['id'])['is_active'], 'Editing a hidden product preserves its archive state');
+    denied(fn() => $repository->manageCatalogItem('product', 5, 'hide', 'Hide active item', $customer), 'Non-admins cannot hide products');
+    $repository->manageCatalogItem('product', 5, 'hide', 'Temporarily unavailable', $admin);
+    denied(fn() => $repository->manageCatalogItem('product', 5, 'permanent_delete', 'Remove from catalog', $admin), 'Products in active orders cannot be permanently deleted');
+    $repository->manageCatalogItem('product', 5, 'unhide', 'Product restored', $admin);
+    $deletedProduct = $repository->manageCatalogItem('product', $product['id'], 'permanent_delete', 'Product discontinued permanently', $admin);
+    verify($deletedProduct['name'] === 'Swimming goggles updated' && $repository->product($product['id']) === null,
+        'Hidden products can be permanently deleted with a reason');
+    $repository->manageCatalogItem('category', $category['id'], 'hide', 'Collection retired', $admin);
+    $repository->manageCatalogItem('category', $category['id'], 'permanent_delete', 'Collection removed permanently', $admin);
+    verify($repository->category($category['id']) === null, 'An empty hidden category can be permanently deleted');
+    $repository->manageCatalogItem('product', 6, 'hide', 'Old product retired', $admin);
+    $repository->manageCatalogItem('product', 6, 'permanent_delete', 'Old product removed permanently', $admin);
     verify($repository->product(6) === null && $repository->order(1)['lines'][1]['product_id'] === null
-        && $repository->order(1)['lines'][1]['name'] === 'Pulse Flex Yoga Mat', 'Deleting sold gear preserves order snapshots and releases product references');
+        && $repository->order(1)['lines'][1]['name'] === 'Pulse Flex Yoga Mat', 'Permanent product deletion preserves order snapshots and releases product references');
+    verify(count(array_filter($repository->catalogEvents(), static fn(array $event): bool => $event['item_type'] === 'product' && $event['item_id'] === 6 && $event['action'] === 'permanent_delete' && $event['reason'] === 'Old product removed permanently')) === 1,
+        'Catalog deletion reasons remain in the permanent audit history');
     $emptyCategory = $repository->saveCategory(['name' => 'Archive', 'icon' => '⚽', 'color' => 'lime'], $admin);
-    $repository->deleteCategory($emptyCategory['id'], $admin);
-    verify($repository->category($emptyCategory['id']) === null, 'Unreferenced category can be deleted');
+    $repository->manageCatalogItem('category', $emptyCategory['id'], 'hide', 'Empty category retired', $admin);
+    $repository->manageCatalogItem('category', $emptyCategory['id'], 'unhide', 'Category required again', $admin);
+    verify($repository->category($emptyCategory['id'])['is_active'], 'Hidden categories can be restored');
 
     foreach ([$customer, $courier] as $actor) denied(fn() => $repository->manageDeliveryPartner(3, 'block', 'Missed deliveries', $actor), 'Partner access controls are admin only');
     foreach (['', '  ', 'bad', str_repeat('a', 501)] as $reason) denied(fn() => $repository->manageDeliveryPartner(3, 'block', $reason, $admin), 'Account changes require a proper reason');

@@ -73,6 +73,16 @@ function shop_name(): string
     return shop_settings()['shop_name'];
 }
 
+function time_of_day_greeting(?int $hour = null): string
+{
+    $hour ??= (int) (new DateTimeImmutable('now', new DateTimeZone('Asia/Kolkata')))->format('G');
+    return match (true) {
+        $hour >= 5 && $hour < 12 => 'Good morning',
+        $hour >= 12 && $hour < 17 => 'Good afternoon',
+        default => 'Good evening',
+    };
+}
+
 function image_uploads(): ImageUploads
 {
     static $uploads = null;
@@ -219,9 +229,9 @@ function money(float|int $amount): string
     return '₹' . number_format((float) $amount, 2);
 }
 
-function category_name(int $categoryId): string
+function category_name(int $categoryId, bool $includeHidden = false): string
 {
-    foreach (store()->categories() as $category) {
+    foreach (store()->categories($includeHidden) as $category) {
         if ((int) $category['id'] === $categoryId) {
             return $category['name'];
         }

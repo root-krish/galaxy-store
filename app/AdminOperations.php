@@ -208,58 +208,103 @@ trait AdminOperations
             if ($image !== null && (!is_string($image) || !ImageUploads::isValidName($image))) throw new RuntimeException('Choose a valid category photo.');
             $icon = $this->validatedIcon($attributes['icon'] ?? '⚽');
             if (in_array($icon, ['✦', '★', '☆'], true)) throw new RuntimeException('Choose a sport icon instead of a decorative star.');
-            $category = ['id' => $id ?: $this->nextId($data['categories']), 'name' => $name, 'icon' => $icon, 'color' => $color, 'image_path' => $image];
+            $category = array_merge($existing ?? [], [
+                'id' => $id ?: $this->nextId($data['categories']),
+                'name' => $name,
+                'icon' => $icon,
+                'color' => $color,
+                'image_path' => $image,
+                'is_active' => (bool) ($existing['is_active'] ?? true),
+                'archived_at' => $existing['archived_at'] ?? null,
+                'archive_reason' => $existing['archive_reason'] ?? '',
+            ]);
             if ($id) $data['categories'][$this->findIndex($data['categories'], $id)] = $category;
             else $data['categories'][] = $category;
             return $category;
         });
     }
 
-    public function deleteCategory(int $id, array $actor): void
+    public function manageCatalogItem(string $type, int $id, string $operation, string $reason, array $actor): array
     {
-        $this->write(function (array &$data) use ($id, $actor): void {
+        return $this->write(function (array &$data) use ($type, $id, $operation, $reason, $actor): array {
             $this->requireAdmin($data, $actor);
-            $category = $this->findById($data['categories'], $id);
-            if (!$category) throw new RuntimeException('Category not found.');
-            foreach ($data['products'] as $product) {
-                if ((int) $product['category_id'] === $id) {
-                    throw new RuntimeException('This category has linked products. Reassign or remove those products before deleting the category.');
-                }
+            if (!in_array($type, ['product', 'category'], true) || !in_array($operation, ['hide', 'unhide', 'permanent_delete'], true)) {
+                throw new RuntimeException('Choose a valid catalog item and action.');
             }
-            $index = $this->findIndex($data['categories'], $id);
-            array_splice($data['categories'], $index, 1);
+            $reason = trim($reason);
+            if (mb_strlen($reason) < 5 || mb_strlen($reason) > 500) {
+                throw new RuntimeException('Enter a reason between 5 and 500 characters for this catalog change.');
+            }
+            $collection = $type === 'product' ? 'products' : 'categories';
+            $index = $this->findIndex($data[$collection], $id);
+            if ($index === null) throw new RuntimeException(ucfirst($type) . ' not found.');
+            $item =& $data[$collection][$index];
+            $itemName = (string) $item['name'];
+            $isActive = (bool) ($item['is_active'] ?? true);
+            if ($operation === 'hide') {
+                if (!$isActive) throw new RuntimeException('This item is already hidden.');
+                $item['is_active'] = false;
+                $item['archived_at'] = date('Y-m-d H:i:s');
+                $item['archive_reason'] = $reason;
+            } elseif ($operation === 'unhide') {
+                if ($isActive) throw new RuntimeException('This item is already visible.');
+                $item['is_active'] = true;
+                $item['archived_at'] = null;
+                $item['archive_reason'] = '';
+            } else {
+                if ($isActive) throw new RuntimeException('Hide this item before permanently deleting it.');
+                if ($type === 'category') {
+                    foreach ($data['products'] as $product) {
+                        if ((int) $product['category_id'] === $id) {
+                            throw new RuntimeException('Cannot permanently delete a category while products are assigned to it. Reassign or permanently delete those products first.');
+                        }
+                    }
+                } else {
+                    foreach ($data['orders'] as $order) {
+                        if (in_array($order['status'], ['delivered', 'cancelled'], true)) continue;
+                        foreach ($order['lines'] as $line) {
+                            if ((int) ($line['product_id'] ?? 0) === $id) {
+                                throw new RuntimeException('Cannot permanently delete this product while it is in an active order. Complete or cancel that order first.');
+                            }
+                        }
+                    }
+                    foreach ($data['orders'] as &$order) {
+                        foreach ($order['lines'] as &$line) {
+                            if ((int) ($line['product_id'] ?? 0) === $id) $line['product_id'] = null;
+                        }
+                    }
+                    unset($line, $order);
+                    $data['inventory_movements'] ??= [];
+                    foreach ($data['inventory_movements'] as &$movement) {
+                        if ((int) ($movement['product_id'] ?? 0) === $id) $movement['product_id'] = null;
+                    }
+                    unset($movement);
+                }
+                $deletedItem = $item;
+                array_splice($data[$collection], $index, 1);
+                unset($item);
+            }
+            $data['catalog_events'] ??= [];
+            $data['catalog_events'][] = [
+                'id' => $this->nextId($data['catalog_events']),
+                'item_type' => $type,
+                'item_id' => $id,
+                'item_name' => $itemName,
+                'action' => $operation,
+                'reason' => $reason,
+                'actor_id' => (int) $actor['id'],
+                'actor' => (string) $actor['name'],
+                'created_at' => date('Y-m-d H:i:s'),
+            ];
+            return $operation === 'permanent_delete' ? $deletedItem : $item;
         });
     }
 
-    public function deleteProduct(int $id, array $actor): void
+    public function catalogEvents(int $limit = 50): array
     {
-        $this->write(function (array &$data) use ($id, $actor): void {
-            $this->requireAdmin($data, $actor);
-            $product = $this->findById($data['products'], $id);
-            if (!$product) throw new RuntimeException('Product not found.');
-            foreach ($data['orders'] as $order) {
-                if (in_array($order['status'], ['delivered', 'cancelled'], true)) continue;
-                foreach ($order['lines'] as $line) {
-                    if ((int) ($line['product_id'] ?? 0) === $id) {
-                        throw new RuntimeException('Cannot delete this product while it is in an active order. Complete or cancel that order first.');
-                    }
-                }
-            }
-
-            foreach ($data['orders'] as &$order) {
-                foreach ($order['lines'] as &$line) {
-                    if ((int) ($line['product_id'] ?? 0) === $id) $line['product_id'] = null;
-                }
-            }
-            unset($line, $order);
-            $data['inventory_movements'] ??= [];
-            foreach ($data['inventory_movements'] as &$movement) {
-                if ((int) ($movement['product_id'] ?? 0) === $id) $movement['product_id'] = null;
-            }
-            unset($movement);
-            $index = $this->findIndex($data['products'], $id);
-            array_splice($data['products'], $index, 1);
-        });
+        $events = $this->read()['catalog_events'] ?? [];
+        usort($events, static fn(array $a, array $b): int => strcmp($b['created_at'], $a['created_at']) ?: ((int) $b['id'] <=> (int) $a['id']));
+        return array_slice($events, 0, max(0, min(200, $limit)));
     }
 
     public function serviceablePincodes(): array

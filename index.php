@@ -264,11 +264,18 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 flash('success', $product['name'] . ' has been saved to the catalog.');
                 post_return_page('admin');
 
-            case 'delete_product':
+            case 'manage_catalog_item':
                 $actor = require_role('admin');
-                store()->deleteProduct((int) ($_POST['product_id'] ?? 0), $actor);
-                flash('success', 'Product deleted from the catalog.');
-                post_return_page('admin');
+                $type = (string) ($_POST['item_type'] ?? '');
+                $operation = (string) ($_POST['operation'] ?? '');
+                $item = store()->manageCatalogItem($type, (int) ($_POST['item_id'] ?? 0), $operation, (string) ($_POST['reason'] ?? ''), $actor);
+                $message = match ($operation) {
+                    'hide' => $item['name'] . ' is now hidden from the storefront.',
+                    'unhide' => $item['name'] . ' is visible in the storefront again.',
+                    'permanent_delete' => $item['name'] . ' was permanently deleted.',
+                };
+                flash('success', $message);
+                redirect('admin', ['tab' => $type === 'category' ? 'categories' : 'products']);
 
             case 'adjust_stock':
                 $actor = require_role('admin');
@@ -289,12 +296,6 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 elseif (isset($_POST['default_photo'])) $attributes['image_path'] = null;
                 store()->saveCategory($attributes, $actor);
                 flash('success', 'Category saved. You can now add gear to this category.');
-                redirect('admin', ['tab' => 'categories']);
-
-            case 'delete_category':
-                $actor = require_role('admin');
-                store()->deleteCategory((int) ($_POST['category_id'] ?? 0), $actor);
-                flash('success', 'Category deleted.');
                 redirect('admin', ['tab' => 'categories']);
 
             case 'save_serviceable_pincode':
@@ -438,7 +439,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             flash('error', $exception->getMessage());
         }
-        post_return_page(match ($action) { 'login' => 'login', 'register' => 'register', 'checkout' => 'checkout', 'update_customer_profile' => 'profile', 'change_customer_password' => 'profile', 'update_delivery_partner' => 'admin', 'set_demo_access' => 'admin', 'save_branding' => 'admin', 'reset_branding' => 'admin', 'create_delivery_partner' => 'admin', 'add_income' => 'admin', 'update_profile_photo' => 'profile', 'request_return' => 'account', 'save_serviceable_pincode' => 'admin', 'toggle_serviceable_pincode' => 'admin', 'remove_serviceable_pincode' => 'admin', 'delete_category' => 'admin', 'update_return_status' => 'admin', 'mark_pickup_collected' => 'admin', 'manage_customer_access' => 'admin', 'export_customer' => 'admin', 'export_customers' => 'admin', default => 'home' });
+        post_return_page(match ($action) { 'login' => 'login', 'register' => 'register', 'checkout' => 'checkout', 'update_customer_profile' => 'profile', 'change_customer_password' => 'profile', 'update_delivery_partner' => 'admin', 'set_demo_access' => 'admin', 'save_branding' => 'admin', 'reset_branding' => 'admin', 'create_delivery_partner' => 'admin', 'add_income' => 'admin', 'update_profile_photo' => 'profile', 'request_return' => 'account', 'save_serviceable_pincode' => 'admin', 'toggle_serviceable_pincode' => 'admin', 'remove_serviceable_pincode' => 'admin', 'update_return_status' => 'admin', 'mark_pickup_collected' => 'admin', 'manage_customer_access' => 'admin', 'manage_catalog_item' => 'admin', 'export_customer' => 'admin', 'export_customers' => 'admin', default => 'home' });
     }
 }
 
@@ -450,8 +451,8 @@ if (!in_array($page, $allowedPages, true)) {
 
 switch ($page) {
     case 'product':
-        $product = store()->product((int) ($_GET['id'] ?? 0));
-        if (!$product || !$product['is_active']) { http_response_code(404); exit('Product not found'); }
+        $product = store()->publicProduct((int) ($_GET['id'] ?? 0));
+        if (!$product) { http_response_code(404); exit('Product not found'); }
         $GLOBALS['og_image'] = !empty($product['image_path']) ? url('media', ['image' => $product['image_path']]) : (equipment_asset($product['visual']) ?? '/assets/images/gear.svg');
         render_header($product['name'], 'product');
         echo '<section class="content-section"><div class="product-grid">'; render_product_card($product); echo '</div></section>'; break;

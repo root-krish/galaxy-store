@@ -39,6 +39,21 @@ CREATE TABLE IF NOT EXISTS user_account_events (
   INDEX idx_account_events_user (user_id, created_at)
 ) ENGINE=InnoDB;
 
+-- Catalog history remains after a product or category is permanently removed.
+CREATE TABLE IF NOT EXISTS catalog_events (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  item_type ENUM('product', 'category') NOT NULL,
+  item_id BIGINT UNSIGNED NOT NULL,
+  item_name VARCHAR(180) NOT NULL,
+  action ENUM('hide', 'unhide', 'permanent_delete') NOT NULL,
+  reason VARCHAR(500) NOT NULL,
+  actor_id BIGINT UNSIGNED NOT NULL,
+  actor_name VARCHAR(120) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_catalog_events_actor FOREIGN KEY (actor_id) REFERENCES users(id),
+  INDEX idx_catalog_events_item (item_type, item_id, created_at)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS addresses (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id BIGINT UNSIGNED NOT NULL,
@@ -63,6 +78,8 @@ CREATE TABLE IF NOT EXISTS categories (
   image_path VARCHAR(255) NULL,
   color ENUM('lime', 'violet', 'orange', 'blue', 'pink') NOT NULL DEFAULT 'lime',
   is_active TINYINT(1) NOT NULL DEFAULT 1,
+  archived_at DATETIME NULL,
+  archive_reason VARCHAR(500) NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
@@ -82,6 +99,8 @@ CREATE TABLE IF NOT EXISTS products (
   expected_restock_date DATE NULL,
   is_featured TINYINT(1) NOT NULL DEFAULT 0,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
+  archived_at DATETIME NULL,
+  archive_reason VARCHAR(500) NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_products_category FOREIGN KEY (category_id) REFERENCES categories(id),

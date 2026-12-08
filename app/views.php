@@ -625,12 +625,13 @@ function render_admin_page(array $user): void
     $tab = in_array($tab, $allowedTabs, true) ? $tab : 'dashboard';
     $stats = store()->dashboardStats();
     $orders = store()->allOrders();
-    $products = store()->products();
+    $products = store()->catalogProducts();
+    $catalogCategories = store()->categories(true);
     $partners = store()->deliveryPartners();
     $editingProduct = isset($_GET['edit']) ? store()->product((int) $_GET['edit']) : null;
     ?>
     <section class="workspace-header admin-workspace-header">
-        <div><div class="workspace-kicker"><span>CONTROL ROOM</span><i></i><small>ADMIN ACCESS</small></div><h1>Good morning, <?= h(explode(' ', $user['name'])[0]) ?>.</h1><p>Your shop is moving. Here’s the signal from <?= h(shop_name()) ?> today.</p></div>
+        <div><div class="workspace-kicker"><span>CONTROL ROOM</span><i></i><small>ADMIN ACCESS</small></div><h1><?= h(time_of_day_greeting()) ?>, <?= h(explode(' ', $user['name'])[0]) ?>.</h1><p>Your shop is moving. Here’s the signal from <?= h(shop_name()) ?> today.</p></div>
         <div class="workspace-header-actions"><span class="live-indicator"><i></i> Live store data</span><a class="button button-dark" href="<?= h(url('shop')) ?>">View storefront ↗</a></div>
     </section>
     <section class="workspace-shell">
@@ -678,7 +679,7 @@ function render_admin_page(array $user): void
                             <label>Product name<input required name="name" value="<?= h($editingProduct['name'] ?? '') ?>" placeholder="e.g. Pro training football"></label>
                             <label>SKU<input required name="sku" value="<?= h($editingProduct['sku'] ?? '') ?>" placeholder="SG-FB-001"></label>
                             <label>Brand<input required name="brand" value="<?= h($editingProduct['brand'] ?? '') ?>" placeholder="Brand name"></label>
-                            <label>Category<select name="category_id"><?php foreach (store()->categories() as $category): ?><option value="<?= (int) $category['id'] ?>" <?= (int) ($editingProduct['category_id'] ?? ($_GET['category_id'] ?? 1)) === (int) $category['id'] ? 'selected' : '' ?>><?= h($category['name']) ?></option><?php endforeach; ?></select></label>
+                            <label>Category<select name="category_id"><?php foreach ($catalogCategories as $category): ?><?php if (!($category['is_active'] ?? true) && (int) ($editingProduct['category_id'] ?? 0) !== (int) $category['id']) continue; ?><option value="<?= (int) $category['id'] ?>" <?= (int) ($editingProduct['category_id'] ?? ($_GET['category_id'] ?? 1)) === (int) $category['id'] ? 'selected' : '' ?>><?= h($category['name']) ?><?= !($category['is_active'] ?? true) ? ' (hidden)' : '' ?></option><?php endforeach; ?></select></label>
                             <label>Selling price<input required type="number" min="0" step="0.01" name="price" value="<?= h($editingProduct['price'] ?? '') ?>" placeholder="0.00"></label>
                             <label>Unit cost<input required type="number" min="0" step="0.01" name="cost" value="<?= h($editingProduct['cost'] ?? '') ?>" placeholder="0.00"></label>
                             <label>Current stock<input required type="number" min="0" name="stock" value="<?= h($editingProduct['stock'] ?? '0') ?>"></label>
@@ -695,7 +696,41 @@ function render_admin_page(array $user): void
                         <button class="button button-primary" type="submit"><?= $editingProduct ? 'Save changes' : 'Add product' ?> <span>→</span></button>
                     </form>
                 </section>
-                <section class="admin-card catalog-table-card"><div class="admin-card-head"><div><p class="eyebrow">ALL EQUIPMENT</p><h3><?= count($products) ?> active products.</h3></div><span class="table-hint">Click edit to modify</span></div><div class="table-scroll"><table class="admin-table"><thead><tr><th>Product</th><th>SKU</th><th>Price</th><th>Stock</th><th>Status</th><th></th></tr></thead><tbody><?php foreach ($products as $product): ?><tr><td><span class="table-product"><i class="mini-product-art art-<?= (int) $product['category_id'] ?>"><?= product_visual($product) ?></i><span><strong><?= h($product['name']) ?></strong><small><?= h($product['brand']) ?> · <?= h(category_name((int) $product['category_id'])) ?></small></span></span></td><td><?= h($product['sku']) ?></td><td><?= money((float) $product['price']) ?></td><td><?= (int) $product['stock'] ?> <small>/ min <?= (int) $product['min_stock'] ?></small></td><td><?php render_availability($product); ?></td><td><a class="table-action" href="<?= h(url('admin', ['tab' => 'products', 'edit' => $product['id']])) ?>">Edit</a> <form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="action" value="delete_product"><input type="hidden" name="return_page" value="admin"><input type="hidden" name="return_tab" value="products"><input type="hidden" name="product_id" value="<?= (int) $product['id'] ?>"><button class="text-button" type="submit" onclick="return confirm('Delete this product? It cannot be restored.')">Delete</button></form></td></tr><?php endforeach; ?></tbody></table></div></section>
+                <section class="admin-card catalog-table-card">
+                    <div class="admin-card-head"><div><p class="eyebrow">ACTIVE CATALOG</p><h3><?= count($products) ?> active products.</h3></div><span class="table-hint">Hide an item to remove it from the storefront without losing its history.</span></div>
+                    <div class="table-scroll"><table class="admin-table"><thead><tr><th>Product</th><th>SKU</th><th>Price</th><th>Stock</th><th>Storefront</th><th>Actions</th></tr></thead><tbody>
+                        <?php foreach ($products as $product): $productCategory = null; foreach ($catalogCategories as $candidateCategory) if ((int) $candidateCategory['id'] === (int) $product['category_id']) { $productCategory = $candidateCategory; break; } ?>
+                            <tr>
+                                <td><span class="table-product"><i class="mini-product-art art-<?= (int) $product['category_id'] ?>"><?= product_visual($product) ?></i><span><strong><?= h($product['name']) ?></strong><small><?= h($product['brand']) ?> · <?= h(category_name((int) $product['category_id'], true)) ?></small></span></span></td>
+                                <td><?= h($product['sku']) ?></td><td><?= money((float) $product['price']) ?></td><td><?= (int) $product['stock'] ?> <small>/ min <?= (int) $product['min_stock'] ?></small></td>
+                                <td><span class="status-pill <?= ($productCategory['is_active'] ?? true) ? 'success' : 'warning' ?>"><?= ($productCategory['is_active'] ?? true) ? 'Visible' : 'Category hidden' ?></span></td>
+                                <td><div class="catalog-row-actions"><a class="table-action" href="<?= h(url('admin', ['tab' => 'products', 'edit' => $product['id']])) ?>">Edit</a><?php render_catalog_action_form('product', (int) $product['id'], 'hide', 'Hide', 'Hide product'); ?></div></td>
+                            </tr>
+                        <?php endforeach; ?>
+                        <?php if (!$products): ?><tr><td colspan="6"><p class="quiet-copy">No active products. Add a product or restore one from the hidden list.</p></td></tr><?php endif; ?>
+                    </tbody></table></div>
+                </section>
+                <?php $hiddenProducts = array_values(array_filter(store()->catalogProducts(true), static fn(array $item): bool => !($item['is_active'] ?? true))); ?>
+                <section class="admin-card catalog-hidden-panel">
+                    <details>
+                        <summary>Hidden products <span><?= count($hiddenProducts) ?></span></summary>
+                        <?php if ($hiddenProducts): ?>
+                            <div class="catalog-archived-list">
+                                <?php foreach ($hiddenProducts as $product): ?>
+                                    <article class="catalog-archived-item">
+                                        <span class="mini-product-art art-<?= (int) $product['category_id'] ?>"><?= product_visual($product) ?></span>
+                                        <div class="catalog-item-copy"><strong><?= h($product['name']) ?></strong><small><?= h($product['sku']) ?> · <?= h(category_name((int) $product['category_id'], true)) ?> · <?= (int) $product['stock'] ?> in stock</small><small class="catalog-reason-preview">Hidden: <?= h($product['archive_reason'] ?? 'No reason recorded') ?></small></div>
+                                        <div class="catalog-row-actions">
+                                            <?php render_catalog_action_form('product', (int) $product['id'], 'unhide', 'Unhide', 'Restore product'); ?>
+                                            <?php render_catalog_action_form('product', (int) $product['id'], 'permanent_delete', 'Delete permanently', 'Delete permanently', true); ?>
+                                        </div>
+                                    </article>
+                                <?php endforeach; ?>
+                            </div>
+                        <?php else: ?><p class="quiet-copy">Hidden products can be restored here. Permanent deletions require a reason and are recorded in catalog history.</p><?php endif; ?>
+                    </details>
+                </section>
+                <?php render_catalog_history(); ?>
             <?php elseif ($tab === 'inventory'): ?>
                 <div class="workspace-content-head"><div><p class="eyebrow">STOCK CONTROL</p><h2>Keep every shelf in orbit.</h2></div><span class="inventory-key"><i></i> Below reorder threshold = attention</span></div>
                 <section class="admin-card inventory-table-card"><div class="admin-card-head"><div><p class="eyebrow">LIVE INVENTORY</p><h3>Receive stock or record an adjustment.</h3></div><span class="table-hint">Each change is logged</span></div><div class="inventory-list"><?php foreach ($products as $product): ?><article class="inventory-row"><div class="inventory-product"><span class="mini-product-art art-<?= (int) $product['category_id'] ?>"><?= product_visual($product) ?></span><div><strong><?= h($product['name']) ?></strong><a class="table-action" href="<?= h(url('admin', ['tab' => 'products', 'edit' => $product['id']])) ?>">Edit item &amp; photo</a><small><?= h($product['sku']) ?> · Reorder at <?= (int) $product['min_stock'] ?></small></div></div><div class="stock-meter-wrap"><div class="stock-number <?= $product['stock'] < $product['min_stock'] ? 'low' : '' ?>"><?= (int) $product['stock'] ?><small>units</small></div><div class="stock-meter"><i style="width: <?= min(100, max(6, ($product['stock'] / max(1, $product['min_stock'] * 3)) * 100)) ?>%"></i></div></div><form method="post" class="inventory-adjust-form"><?= csrf_field() ?><input type="hidden" name="action" value="adjust_stock"><input type="hidden" name="return_page" value="admin"><input type="hidden" name="return_tab" value="inventory"><input type="hidden" name="product_id" value="<?= (int) $product['id'] ?>"><input type="number" name="delta" value="1" min="-<?= (int) $product['stock'] ?>" max="999" aria-label="Quantity change for <?= h($product['name']) ?>"><input name="note" placeholder="Reason (optional)" aria-label="Adjustment note"><button class="button button-small button-dark" type="submit">Apply</button></form></article><?php endforeach; ?></div></section>

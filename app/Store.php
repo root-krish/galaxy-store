@@ -18,18 +18,20 @@ final class Store
         }
     }
 
-    public function categories(): array
+    public function categories(bool $includeHidden = false): array
     {
         $data = $this->read();
-        return $data['categories'];
+        $categories = array_filter($data['categories'], static fn(array $category): bool => $includeHidden || ($category['is_active'] ?? true));
+        return array_values($categories);
     }
 
     public function products(?string $search = null, ?int $categoryId = null): array
     {
         $data = $this->read();
         $needle = mb_strtolower(trim((string) $search));
-        $products = array_filter($data['products'], static function (array $product) use ($needle, $categoryId): bool {
-            if (!$product['is_active']) {
+        $activeCategoryIds = array_map('intval', array_column(array_filter($data['categories'], static fn(array $category): bool => $category['is_active'] ?? true), 'id'));
+        $products = array_filter($data['products'], static function (array $product) use ($needle, $categoryId, $activeCategoryIds): bool {
+            if (!($product['is_active'] ?? true) || !in_array((int) $product['category_id'], $activeCategoryIds, true)) {
                 return false;
             }
             if ($categoryId && (int) $product['category_id'] !== $categoryId) {
@@ -47,10 +49,26 @@ final class Store
         return array_values($products);
     }
 
+    public function catalogProducts(bool $includeHidden = false, ?int $categoryId = null): array
+    {
+        $products = array_filter($this->read()['products'], static fn(array $product): bool =>
+            ($includeHidden || ($product['is_active'] ?? true))
+            && ($categoryId === null || (int) $product['category_id'] === $categoryId));
+        usort($products, static fn(array $a, array $b): int => ((int) ($b['featured'] ?? false) <=> (int) ($a['featured'] ?? false)) ?: strcmp($a['name'], $b['name']));
+        return array_values($products);
+    }
+
     public function product(int $id): ?array
     {
         $data = $this->read();
         return $this->findById($data['products'], $id);
+    }
+
+    public function publicProduct(int $id): ?array
+    {
+        $data = $this->read();
+        $product = $this->findById($data['products'], $id);
+        return $product && $this->catalogProductAvailable($data, $product) ? $product : null;
     }
 
     public function user(int $id): ?array
@@ -146,7 +164,7 @@ final class Store
         return $this->write(function (array &$data) use ($actor, $productId): bool {
             $index = $this->findIndex($data['users'], (int) $actor['id']);
             $product = $this->findById($data['products'], $productId);
-            if ($index === null || !$data['users'][$index]['is_active'] || !$this->accountAllowed($data['users'][$index], $data) || !$product || !$product['is_active']) throw new RuntimeException('Item or account unavailable.');
+            if ($index === null || !$data['users'][$index]['is_active'] || !$this->accountAllowed($data['users'][$index], $data) || !$product || !$this->catalogProductAvailable($data, $product)) throw new RuntimeException('Item or account unavailable.');
             $list = $data['users'][$index]['wishlist'] ?? [];
             $saved = !in_array($productId, $list, true);
             $data['users'][$index]['wishlist'] = $saved ? [...$list, $productId] : array_values(array_diff($list, [$productId]));
@@ -718,14 +736,17 @@ final class Store
                     throw new RuntimeException('Enter valid non-negative prices and whole stock quantities.');
                 }
             }
-            if (!$this->findById($data['categories'], (int) ($attributes['category_id'] ?? 0))) {
+            $id = (int) ($attributes['id'] ?? 0);
+            $existingProduct = $id ? $this->findById($data['products'], $id) : null;
+            $categoryId = (int) ($attributes['category_id'] ?? 0);
+            $category = $this->findById($data['categories'], $categoryId);
+            if (!$category || (!(bool) ($category['is_active'] ?? true)
+                && (int) ($existingProduct['category_id'] ?? 0) !== $categoryId)) {
                 throw new RuntimeException('Choose a valid product category.');
             }
             if (!empty($attributes['restock_date'])) {
                 $this->validateDate((string) $attributes['restock_date']);
             }
-            $id = (int) ($attributes['id'] ?? 0);
-            $existingProduct = $id ? $this->findById($data['products'], $id) : null;
             $imagePath = array_key_exists('image_path', $attributes) ? $attributes['image_path'] : ($existingProduct['image_path'] ?? null);
             if ($imagePath !== null && (!is_string($imagePath) || !ImageUploads::isValidName($imagePath))) {
                 throw new RuntimeException('Choose a valid uploaded product photo.');
@@ -745,7 +766,9 @@ final class Store
                 'visual' => $this->validatedIcon($attributes['visual'] ?? '⚽'),
                 'image_path' => $imagePath,
                 'featured' => isset($attributes['featured']),
-                'is_active' => true,
+                'is_active' => (bool) ($existingProduct['is_active'] ?? true),
+                'archived_at' => $existingProduct['archived_at'] ?? null,
+                'archive_reason' => $existingProduct['archive_reason'] ?? '',
             ];
 
             foreach ($data['products'] as $existing) {
@@ -958,7 +981,7 @@ final class Store
         foreach ($cart as $productId => $quantity) {
             $product = $this->findById($data['products'], (int) $productId);
             $quantity = max(0, (int) $quantity);
-            if (!$product || !$product['is_active'] || $quantity === 0) {
+            if (!$product || !$this->catalogProductAvailable($data, $product) || $quantity === 0) {
                 continue;
             }
             $lineTotal = round($quantity * (float) $product['price'], 2);
@@ -970,6 +993,15 @@ final class Store
             $subtotal += $lineTotal;
         }
         return ['items' => $items, 'subtotal' => round($subtotal, 2)];
+    }
+
+    private function catalogProductAvailable(array $data, array $product): bool
+    {
+        if (!($product['is_active'] ?? true)) return false;
+        foreach ($data['categories'] as $category) {
+            if ((int) $category['id'] === (int) $product['category_id']) return (bool) ($category['is_active'] ?? true);
+        }
+        return false;
     }
 
     private function notify(array &$data, ?int $userId, string $type, string $title, string $body): void
@@ -1064,6 +1096,10 @@ final class Store
                     ['id' => 1, 'pincode' => '700001', 'status' => 'active', 'created_at' => $now, 'updated_at' => $now],
                     ['id' => 2, 'pincode' => '700029', 'status' => 'active', 'created_at' => $now, 'updated_at' => $now],
                 ];
+                $migrated = true;
+            }
+            if (!isset($data['catalog_events'])) {
+                $data['catalog_events'] = [];
                 $migrated = true;
             }
             foreach ($data['orders'] as &$order) {
@@ -1200,6 +1236,7 @@ final class Store
                 ['id' => 2, 'date' => date('Y-m-d', strtotime('-3 days')), 'category' => 'Delivery', 'description' => 'Local delivery fuel allowance', 'amount' => 680, 'recorded_by' => 'Aarav Mehta', 'created_at' => $now],
             ],
             'inventory_movements' => [],
+            'catalog_events' => [],
             'notifications' => [
                 ['id' => 1, 'user_id' => null, 'type' => 'low_stock', 'title' => '3 products need attention', 'body' => 'Prolite Bat, Swift Run X Trainers and Impact Boxing Gloves are below their set threshold.', 'created_at' => $now],
                 ['id' => 2, 'user_id' => 2, 'type' => 'delivery', 'title' => 'Racket delivery assigned', 'body' => 'Rohan will bring SG-' . date('Ymd') . '-0002 to you today.', 'created_at' => $now],
