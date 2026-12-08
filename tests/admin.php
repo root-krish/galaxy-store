@@ -15,7 +15,8 @@ function denied(callable $callback, string $message): void {
     throw new RuntimeException($message);
 }
 try {
-    verify(time_of_day_greeting(4) === 'Good evening' && time_of_day_greeting(5) === 'Good morning'
+    verify(time_of_day_greeting(0) === 'Keep going' && time_of_day_greeting(1) === 'Keep going'
+        && time_of_day_greeting(4) === 'Keep going' && time_of_day_greeting(5) === 'Good morning'
         && time_of_day_greeting(11) === 'Good morning' && time_of_day_greeting(12) === 'Good afternoon'
         && time_of_day_greeting(16) === 'Good afternoon' && time_of_day_greeting(17) === 'Good evening'
         && time_of_day_greeting(23) === 'Good evening',

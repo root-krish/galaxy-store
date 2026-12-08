@@ -77,6 +77,7 @@ function time_of_day_greeting(?int $hour = null): string
 {
     $hour ??= (int) (new DateTimeImmutable('now', new DateTimeZone('Asia/Kolkata')))->format('G');
     return match (true) {
+        $hour >= 0 && $hour < 5 => 'Keep going',
         $hour >= 5 && $hour < 12 => 'Good morning',
         $hour >= 12 && $hour < 17 => 'Good afternoon',
         default => 'Good evening',
