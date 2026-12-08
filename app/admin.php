@@ -54,6 +54,43 @@ function render_administrators_admin(): void
     <?php
 }
 
+function render_customers_admin(array $customers): void
+{
+    ?>
+    <div class="workspace-content-head"><div><p class="eyebrow">CUSTOMER ACCOUNTS</p><h2>Customer directory.</h2><p>Contact details and delivery addresses are drawn from customer profiles and order history.</p></div><span class="date-chip"><?= count($customers) ?> customer<?= count($customers) === 1 ? '' : 's' ?></span></div>
+    <section class="admin-card inventory-table-card"><div class="admin-card-head"><div><h3>Customers and account access</h3></div><span class="table-hint">Deactivating signs them out and blocks future sign-in; orders remain unchanged.</span></div>
+        <?php if ($customers): ?>
+            <div class="table-scroll"><table class="admin-table"><thead><tr><th>User ID</th><th>Customer</th><th>Email</th><th>Phone</th><th>Delivery addresses</th><th>Account</th><th>Actions</th></tr></thead><tbody>
+                <?php foreach ($customers as $customer): ?>
+                    <tr>
+                        <td><?= (int) $customer['id'] ?></td>
+                        <td><?= h($customer['name']) ?></td>
+                        <td><a href="mailto:<?= h($customer['email']) ?>"><?= h($customer['email']) ?></a></td>
+                        <td><a href="tel:<?= h($customer['phone']) ?>"><?= h($customer['phone']) ?></a></td>
+                        <td>
+                            <?php if ($customer['addresses']): ?>
+                                <details><summary><?= count($customer['addresses']) ?> address<?= count($customer['addresses']) === 1 ? '' : 'es' ?></summary>
+                                    <ul><?php foreach ($customer['addresses'] as $address): ?><li><strong><?= h($address['recipient']) ?></strong> · <?= h($address['phone']) ?><br><?= h($address['street']) ?>, <?= h($address['city']) ?> <?= h($address['postal_code']) ?><br><small><?= h($address['order_number']) ?> · <?= h(format_date($address['last_order_at'], 'd M Y')) ?><?= $address['order_count'] > 1 ? ' · ' . (int) $address['order_count'] . ' orders' : '' ?></small></li><?php endforeach; ?></ul>
+                                </details>
+                            <?php else: ?>
+                                <small>No delivery address in order history</small>
+                            <?php endif; ?>
+                        </td>
+                        <td><span class="status-pill <?= $customer['is_active'] ? 'success' : 'danger' ?>"><?= $customer['is_active'] ? 'Active' : 'Deactivated' ?></span></td>
+                        <td><div class="row-actions">
+                            <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="export_customer"><input type="hidden" name="return_page" value="admin"><input type="hidden" name="return_tab" value="customers"><input type="hidden" name="customer_id" value="<?= (int) $customer['id'] ?>"><button class="text-button" type="submit">Export for Excel</button></form>
+                            <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="manage_customer_access"><input type="hidden" name="return_page" value="admin"><input type="hidden" name="return_tab" value="customers"><input type="hidden" name="customer_id" value="<?= (int) $customer['id'] ?>"><input type="hidden" name="operation" value="<?= $customer['is_active'] ? 'deactivate' : 'activate' ?>"><button class="text-button" type="submit" onclick="return confirm('<?= $customer['is_active'] ? 'Deactivate this customer? They will be signed out and unable to sign in until reactivated.' : 'Reactivate this customer account?' ?>')"><?= $customer['is_active'] ? 'Deactivate' : 'Activate' ?></button></form>
+                        </div></td>
+                    </tr>
+                <?php endforeach; ?>
+            </tbody></table></div>
+        <?php else: ?>
+            <p class="quiet-copy">No customer accounts have been registered yet.</p>
+        <?php endif; ?>
+    </section>
+    <?php
+}
+
 function render_partner_account(array $partner): void
 {
     $deleted = !empty($partner['deleted_at']);

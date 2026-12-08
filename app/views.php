@@ -621,7 +621,7 @@ function render_invoice_page(array $order, bool $track = false): void
 function render_admin_page(array $user): void
 {
     $tab = $_GET['tab'] ?? 'dashboard';
-    $allowedTabs = ['dashboard', 'products', 'categories', 'inventory', 'orders', 'finance', 'partners', 'admins', 'settings'];
+    $allowedTabs = ['dashboard', 'products', 'categories', 'inventory', 'orders', 'finance', 'partners', 'customers', 'admins', 'settings'];
     $tab = in_array($tab, $allowedTabs, true) ? $tab : 'dashboard';
     $stats = store()->dashboardStats();
     $orders = store()->allOrders();
@@ -643,6 +643,7 @@ function render_admin_page(array $user): void
                 <a class="<?= $tab === 'inventory' ? 'active' : '' ?>" href="<?= h(url('admin', ['tab' => 'inventory'])) ?>"><span>⌑</span> Inventory <?php if ($stats['low_stock']): ?><b><?= count($stats['low_stock']) ?></b><?php endif; ?></a>
                 <a class="<?= $tab === 'orders' ? 'active' : '' ?>" href="<?= h(url('admin', ['tab' => 'orders'])) ?>"><span>↗</span> Orders</a>
                 <a class="<?= $tab === 'partners' ? 'active' : '' ?>" href="<?= h(url('admin', ['tab' => 'partners'])) ?>"><span>♙</span> Delivery team</a>
+                <a class="<?= $tab === 'customers' ? 'active' : '' ?>" href="<?= h(url('admin', ['tab' => 'customers'])) ?>"><span>♙</span> Customers</a>
                 <a class="<?= $tab === 'admins' ? 'active' : '' ?>" href="<?= h(url('admin', ['tab' => 'admins'])) ?>"><span>♧</span> Administrators</a>
                 <a class="<?= $tab === 'finance' ? 'active' : '' ?>" href="<?= h(url('admin', ['tab' => 'finance'])) ?>"><span>◒</span> Finance</a>
                 <a class="<?= $tab === 'settings' ? 'active' : '' ?>" href="<?= h(url('admin', ['tab' => 'settings'])) ?>"><span>⚙</span> Store settings</a>
@@ -704,6 +705,8 @@ function render_admin_page(array $user): void
                 <?php render_categories_admin(); ?>
             <?php elseif ($tab === 'admins'): ?>
                 <?php render_administrators_admin(); ?>
+            <?php elseif ($tab === 'customers'): ?>
+                <?php render_customers_admin(store()->customerDirectory()); ?>
             <?php elseif ($tab === 'settings'): ?>
                 <?php render_branding_settings(); ?>
             <?php elseif ($tab === 'partners'): ?>

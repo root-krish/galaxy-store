@@ -75,6 +75,94 @@ trait AdminOperations
         });
     }
 
+    public function customerDirectory(): array
+    {
+        $data = $this->read();
+        $customers = array_values(array_filter($data['users'], static fn(array $user): bool => $user['role'] === 'customer'));
+        usort($customers, static fn(array $a, array $b): int => (int) $a['id'] <=> (int) $b['id']);
+        return array_map(fn(array $customer): array => $this->customerDirectoryEntry($data, $customer), $customers);
+    }
+
+    public function customerDirectoryRecord(int $customerId): ?array
+    {
+        $data = $this->read();
+        $customer = $this->findById($data['users'], $customerId);
+        return $customer && $customer['role'] === 'customer'
+            ? $this->customerDirectoryEntry($data, $customer)
+            : null;
+    }
+
+    private function customerDirectoryEntry(array $data, array $customer): array
+    {
+        $addresses = [];
+        foreach ($data['orders'] as $order) {
+            if ((int) $order['user_id'] !== (int) $customer['id']
+                || ($order['fulfillment_type'] ?? 'delivery') === 'store_pickup') {
+                continue;
+            }
+            $source = $order['address'] ?? [];
+            $address = [
+                'recipient' => trim((string) ($source['recipient'] ?? '')),
+                'phone' => trim((string) ($source['phone'] ?? '')),
+                'street' => trim((string) ($source['line1'] ?? '')),
+                'city' => trim((string) ($source['city'] ?? '')),
+                'postal_code' => trim((string) ($source['postal_code'] ?? '')),
+                'last_order_at' => (string) ($order['created_at'] ?? ''),
+                'order_number' => (string) ($order['number'] ?? ''),
+                'order_count' => 1,
+            ];
+            if ($address['street'] === '' && $address['city'] === '' && $address['postal_code'] === '') continue;
+            $key = mb_strtolower(implode("\x1f", array_slice($address, 0, 5)));
+            if (isset($addresses[$key])) {
+                $addresses[$key]['order_count']++;
+                if ($address['last_order_at'] > $addresses[$key]['last_order_at']) {
+                    $addresses[$key]['last_order_at'] = $address['last_order_at'];
+                    $addresses[$key]['order_number'] = $address['order_number'];
+                }
+            } else {
+                $addresses[$key] = $address;
+            }
+        }
+        $addresses = array_values($addresses);
+        usort($addresses, static fn(array $a, array $b): int => strcmp($b['last_order_at'], $a['last_order_at']));
+        return [
+            'id' => (int) $customer['id'],
+            'name' => (string) $customer['name'],
+            'email' => (string) $customer['email'],
+            'phone' => (string) $customer['phone'],
+            'is_active' => (bool) $customer['is_active'],
+            'addresses' => $addresses,
+        ];
+    }
+
+    public function manageCustomerAccess(int $customerId, string $operation, array $actor): array
+    {
+        return $this->write(function (array &$data) use ($customerId, $operation, $actor): array {
+            $this->requireAdmin($data, $actor);
+            $index = $this->findIndex($data['users'], $customerId);
+            if ($index === null || $data['users'][$index]['role'] !== 'customer' || !empty($data['users'][$index]['deleted_at'])) {
+                throw new RuntimeException('This customer account is unavailable.');
+            }
+            if (!in_array($operation, ['activate', 'deactivate'], true)) {
+                throw new RuntimeException('Choose activate or deactivate for the customer account.');
+            }
+            $customer =& $data['users'][$index];
+            $activate = $operation === 'activate';
+            if ((bool) $customer['is_active'] === $activate) {
+                throw new RuntimeException($activate ? 'This customer is already active.' : 'This customer is already deactivated.');
+            }
+            $now = date('Y-m-d H:i:s');
+            $eventAction = $activate ? 'restore' : 'block';
+            $reason = $activate ? 'Customer account activated by administrator.' : 'Customer account deactivated by administrator.';
+            $customer['is_active'] = $activate;
+            $customer['auth_version'] = (int) ($customer['auth_version'] ?? 0) + 1;
+            $customer['account_reason'] = $reason;
+            $customer['account_events'] ??= [];
+            $customer['account_events'][] = ['action' => $eventAction, 'reason' => $reason, 'at' => $now, 'actor' => $actor['name'], 'actor_id' => $actor['id']];
+            return $customer;
+        });
+    }
+
     public function category(int $id): ?array
     {
         return $this->findById($this->read()['categories'], $id);

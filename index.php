@@ -58,6 +58,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     fputcsv($out, $row, ',', '"', '');
                 }
                 fclose($out); exit;
+            case 'export_customer':
+                require_role('admin');
+                $customer = store()->customerDirectoryRecord((int) ($_POST['customer_id'] ?? 0));
+                if (!$customer) throw new RuntimeException('Customer account not found.');
+                header('Content-Type: text/csv; charset=utf-8');
+                header('Content-Disposition: attachment; filename="customer-' . $customer['id'] . '.csv"');
+                $out = fopen('php://output', 'w'); fwrite($out, "\xEF\xBB\xBF");
+                fputcsv($out, ['User ID', 'Name', 'Email', 'Phone', 'Account status', 'Address recipient', 'Address phone', 'Street', 'City', 'Postal code', 'Last order', 'Last order number'], ',', '"', '');
+                $addresses = $customer['addresses'] ?: [[
+                    'recipient' => '', 'phone' => '', 'street' => '', 'city' => '', 'postal_code' => '',
+                    'last_order_at' => '', 'order_number' => '',
+                ]];
+                foreach ($addresses as $address) {
+                    $row = [$customer['id'], $customer['name'], $customer['email'], $customer['phone'], $customer['is_active'] ? 'Active' : 'Deactivated',
+                        $address['recipient'], $address['phone'], $address['street'], $address['city'], $address['postal_code'], $address['last_order_at'], $address['order_number']];
+                    $row = array_map(static fn($value) => preg_match('/^[\s]*[=+@-]/u', (string) $value) ? "'" . $value : $value, $row);
+                    fputcsv($out, $row, ',', '"', '');
+                }
+                fclose($out); exit;
+            case 'manage_customer_access':
+                $actor = require_role('admin');
+                $customer = store()->manageCustomerAccess((int) ($_POST['customer_id'] ?? 0), (string) ($_POST['operation'] ?? ''), $actor);
+                flash('success', $customer['name'] . '’s account is now ' . ($customer['is_active'] ? 'active.' : 'deactivated.'));
+                redirect('admin', ['tab' => 'customers']);
             case 'wishlist':
                 $saved = store()->toggleWishlist(require_login(), (int) ($_POST['product_id'] ?? 0));
                 if (($_SERVER['HTTP_ACCEPT'] ?? '') === 'application/json') json_response(['saved' => $saved]);
@@ -375,7 +399,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             flash('error', $exception->getMessage());
         }
-        post_return_page(match ($action) { 'login' => 'login', 'register' => 'register', 'checkout' => 'checkout', 'update_customer_profile' => 'profile', 'change_customer_password' => 'profile', 'update_delivery_partner' => 'admin', 'set_demo_access' => 'admin', 'save_branding' => 'admin', 'reset_branding' => 'admin', 'create_delivery_partner' => 'admin', 'add_income' => 'admin', 'update_profile_photo' => 'profile', 'request_return' => 'account', 'save_serviceable_pincode' => 'admin', 'toggle_serviceable_pincode' => 'admin', 'remove_serviceable_pincode' => 'admin', 'delete_category' => 'admin', 'update_return_status' => 'admin', 'mark_pickup_collected' => 'admin', default => 'home' });
+        post_return_page(match ($action) { 'login' => 'login', 'register' => 'register', 'checkout' => 'checkout', 'update_customer_profile' => 'profile', 'change_customer_password' => 'profile', 'update_delivery_partner' => 'admin', 'set_demo_access' => 'admin', 'save_branding' => 'admin', 'reset_branding' => 'admin', 'create_delivery_partner' => 'admin', 'add_income' => 'admin', 'update_profile_photo' => 'profile', 'request_return' => 'account', 'save_serviceable_pincode' => 'admin', 'toggle_serviceable_pincode' => 'admin', 'remove_serviceable_pincode' => 'admin', 'delete_category' => 'admin', 'update_return_status' => 'admin', 'mark_pickup_collected' => 'admin', 'manage_customer_access' => 'admin', 'export_customer' => 'admin', default => 'home' });
     }
 }
 

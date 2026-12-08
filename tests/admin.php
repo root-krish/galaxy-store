@@ -33,6 +33,19 @@ try {
     $updated = $repository->updateAdminProfile($profile + ['password' => 'Changed@123', 'current_password' => 'Admin@123'], $admin);
     verify($repository->authenticate('updated.admin@example.com', 'Changed@123') !== null && $updated['auth_version'] === 1, 'Admin can change own password and revoke other sessions');
 
+    $customerRecord = $repository->customerDirectoryRecord(2);
+    verify($customerRecord['id'] === 2 && $customerRecord['email'] === $customer['email']
+        && count($customerRecord['addresses']) === 1 && $customerRecord['addresses'][0]['order_count'] === 2,
+        'Customer directory includes profile details and deduplicated order addresses');
+    verify($repository->customerDirectoryRecord(1) === null, 'Customer export lookup excludes administrator accounts');
+    denied(fn() => $repository->manageCustomerAccess(2, 'deactivate', $customer), 'Customer access management is admin only');
+    $deactivatedCustomer = $repository->manageCustomerAccess(2, 'deactivate', $second);
+    verify(!$deactivatedCustomer['is_active'] && $repository->authenticate($customer['email'], 'Customer@123') === null,
+        'Deactivating a customer blocks sign-in');
+    $reactivatedCustomer = $repository->manageCustomerAccess(2, 'activate', $second);
+    verify($reactivatedCustomer['is_active'] && $reactivatedCustomer['auth_version'] === $deactivatedCustomer['auth_version'] + 1
+        && $repository->authenticate($customer['email'], 'Customer@123') !== null, 'Reactivating a customer restores sign-in and invalidates prior sessions');
+
     $attributes = ['name' => 'Swimming', 'icon' => '🏊', 'color' => 'blue'];
     foreach ([$customer, $courier] as $actor) denied(fn() => $repository->saveCategory($attributes, $actor), 'Category management is admin only');
     $category = $repository->saveCategory($attributes, $second);
