@@ -89,11 +89,14 @@ try {
     denied(fn() => $repository->updateDeliveryPartner(3, $profile, $admin), 'Deleted accounts cannot be edited');
     verify($repository->authenticate($courier['email'], 'Delivery@123') === null, 'Deleted partner cannot sign in');
 
-    $custom = ['hero_title' => 'Your next match starts here', 'announcement_text' => '', 'heading_font' => 'modern', 'card_style' => 'square', 'catalogue_columns' => '3', 'show_story' => '0', 'support_email' => 'help@example.com', 'support_phone' => '+91 98765 43210', 'secondary_color' => '#123abc'];
+    $custom = ['hero_title' => 'Your next match starts here', 'announcement_text' => '', 'heading_font' => 'modern', 'card_style' => 'square', 'catalogue_columns' => '3', 'show_story' => '0', 'support_email' => 'help@example.com', 'support_phone' => '+91 98765 43210', 'pickup_map_url' => 'https://maps.app.goo.gl/example', 'secondary_color' => '#123abc'];
     $repository->saveBranding($custom, $second);
-    verify($repository->settings()['hero_title'] === $custom['hero_title'] && $repository->settings()['show_story'] === '0', 'Extended website settings persist');
+    verify($repository->settings()['hero_title'] === $custom['hero_title'] && $repository->settings()['show_story'] === '0'
+        && $repository->settings()['pickup_map_url'] === $custom['pickup_map_url'], 'Extended website and pickup location settings persist');
+    verify(Branding::googleMapsUrl('https://www.google.com/maps/place/Sports+Galaxy') !== null
+        && Branding::googleMapsUrl('https://example.com/maps') === null, 'Only HTTPS Google Maps links are accepted');
     verify(str_contains(Branding::cssVariables($repository->settings())['--display'], 'Arial') && Branding::cssVariables($repository->settings())['--violet'] === '#123abc', 'Font and secondary colour generate safe CSS');
-    foreach ([['heading_font' => 'url(evil)'], ['card_style' => 'evil'], ['catalogue_columns' => '12'], ['show_story' => 'yes'], ['support_email' => 'bad'], ['support_phone' => 'bad'], ['hero_title' => str_repeat('a', 121)], ['secondary_color' => 'red;evil']] as $invalid) denied(fn() => $repository->saveBranding($invalid, $second), 'Invalid customization rejected atomically');
+    foreach ([['heading_font' => 'url(evil)'], ['card_style' => 'evil'], ['catalogue_columns' => '12'], ['show_story' => 'yes'], ['support_email' => 'bad'], ['support_phone' => 'bad'], ['hero_title' => str_repeat('a', 121)], ['pickup_map_url' => 'javascript:alert(1)'], ['pickup_map_url' => 'https://example.com/maps'], ['secondary_color' => 'red;evil']] as $invalid) denied(fn() => $repository->saveBranding($invalid, $second), 'Invalid customization rejected atomically');
     $repository->resetBranding($second);
     verify($repository->settings()['hero_title'] === Branding::DEFAULTS['hero_title'] && $repository->settings()['show_story'] === '1', 'Reset restores all website options');
     echo "Passed $checks administrator checks.\n";

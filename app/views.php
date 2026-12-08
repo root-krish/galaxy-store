@@ -382,6 +382,7 @@ function render_cart_page(): void
 
 function render_checkout_page(array $user): void
 {
+    $pickupMapUrl = Branding::googleMapsUrl((string) (shop_settings()['pickup_map_url'] ?? ''));
     $cart = store()->cartDetails(cart());
     $quote = store()->quote(cart());
     $phoneDigits = preg_replace('/[^0-9]/', '', (string) $user['phone']) ?? '';
@@ -415,7 +416,7 @@ function render_checkout_page(array $user): void
                     <label>Recipient name<input name="recipient" required pattern="(?=.*[A-Za-z])[A-Za-z ]{3,50}" minlength="3" maxlength="50" title="Use 3–50 letters and spaces, with at least one letter. Example: Ananya Roy." placeholder="Ananya Roy" value="<?= h($user['name']) ?>" autocomplete="name"></label>
                     <label>Phone number<input type="tel" name="phone" required pattern="[6-9][0-9]{9}" maxlength="10" title="Enter 10 digits starting with 6, 7, 8, or 9. Example: 9876543210." placeholder="9876543210" value="<?= h($phoneDigits) ?>" inputmode="numeric" autocomplete="tel"></label>
                 </div>
-                <div class="pickup-details" data-pickup-details hidden><strong>Store pickup location</strong><p><?= h(shop_settings()['pickup_address']) ?></p><small>We’ll notify you when the order is ready to collect.</small></div>
+                <div class="pickup-details" data-pickup-details hidden><strong>Store pickup location</strong><p><?= h(shop_settings()['pickup_address']) ?></p><?php if ($pickupMapUrl): ?><a class="text-link" href="<?= h($pickupMapUrl) ?>" target="_blank" rel="noopener noreferrer">Open in Google Maps ↗</a><?php endif; ?><small>We’ll notify you when the order is ready to collect.</small></div>
             </section>
             <section class="checkout-block">
                 <div class="form-block-heading"><span class="form-step">02</span><div><h2>How would you like to pay?</h2><p>Online payments are confirmed by the payment provider.</p></div></div>
@@ -576,6 +577,7 @@ function render_account_page(array $user): void
 function render_invoice_page(array $order, bool $track = false): void
 {
     $pickup = ($order['fulfillment_type'] ?? 'delivery') === 'store_pickup';
+    $pickupMapUrl = $pickup ? Branding::googleMapsUrl((string) (shop_settings()['pickup_map_url'] ?? '')) : null;
     if ($order['payment_method'] === 'razorpay' && $order['payment_status'] === 'pending'
         && $order['status'] !== 'cancelled' && (int) $order['user_id'] === (int) (current_user()['id'] ?? 0)) {
         echo '<section class="content-section"><h2>Online payment pending</h2><p>Complete payment, then check its status here. Your order ships after verification.</p>';
@@ -591,7 +593,7 @@ function render_invoice_page(array $order, bool $track = false): void
         <div class="invoice-layout content-section">
             <article class="invoice-card">
                 <div class="invoice-brand"><a class="brand" href="<?= h(url('home')) ?>"><?= brand_markup() ?></a><div><span>ORDER RECEIPT</span><strong><?= h($order['number']) ?></strong></div></div>
-                <div class="invoice-meta"><div><span><?= $pickup ? 'Store pickup for' : 'Issued to' ?></span><strong><?= h($order['address']['recipient']) ?></strong><p><?= $pickup ? 'Pickup address: ' : '' ?><?= h($order['address']['line1']) ?><?php if (!$pickup): ?><br><?= h($order['address']['city']) ?> · <?= h($order['address']['postal_code']) ?><?php endif; ?><br><?= h($order['address']['phone']) ?><?php if ($pickup): ?><br>Pickup status: <?= h($order['pickup_status'] ?? 'Ready for Pickup') ?><?php endif; ?></p></div><div><span>Order details</span><strong><?= h(format_date($order['created_at'], 'd M Y')) ?></strong><p>Tracking: <?= h($order['tracking_code']) ?><br>Payment: <?= h(strtoupper($order['payment_method'])) ?><br><b class="invoice-payment <?= h(status_tone($order['payment_status'])) ?>"><?= h(status_label($order['payment_status'])) ?></b></p></div></div>
+                <div class="invoice-meta"><div><span><?= $pickup ? 'Store pickup for' : 'Issued to' ?></span><strong><?= h($order['address']['recipient']) ?></strong><p><?= $pickup ? 'Pickup address: ' : '' ?><?= h($order['address']['line1']) ?><?php if (!$pickup): ?><br><?= h($order['address']['city']) ?> · <?= h($order['address']['postal_code']) ?><?php endif; ?><br><?= h($order['address']['phone']) ?><?php if ($pickup): ?><br>Pickup status: <?= h($order['pickup_status'] ?? 'Ready for Pickup') ?><?php if ($pickupMapUrl): ?><br><a class="text-link" href="<?= h($pickupMapUrl) ?>" target="_blank" rel="noopener noreferrer">Open in Google Maps ↗</a><?php endif; ?><?php endif; ?></p></div><div><span>Order details</span><strong><?= h(format_date($order['created_at'], 'd M Y')) ?></strong><p>Tracking: <?= h($order['tracking_code']) ?><br>Payment: <?= h(strtoupper($order['payment_method'])) ?><br><b class="invoice-payment <?= h(status_tone($order['payment_status'])) ?>"><?= h(status_label($order['payment_status'])) ?></b></p></div></div>
                 <div class="invoice-lines"><div class="invoice-line-head"><span>ITEM</span><span>QTY</span><span>TOTAL</span></div><?php foreach ($order['lines'] as $line): ?><div class="invoice-line"><span><b class="invoice-item-visual"><?= product_visual($line) ?></b><span><strong><?= h($line['name']) ?></strong><small><?= h($line['sku']) ?> · <?= money((float) $line['unit_price']) ?></small></span></span><span>×<?= (int) $line['quantity'] ?></span><strong><?= money((float) $line['line_total']) ?></strong></div><?php endforeach; ?></div>
                 <div class="invoice-totals"><div><span>Subtotal</span><strong><?= money((float) $order['subtotal']) ?></strong></div><?php if ($order['discount'] > 0): ?><div class="invoice-discount"><span><?= h($order['discount_name']) ?></span><strong>−<?= money((float) $order['discount']) ?></strong></div><?php endif; ?><div><span>GST (<?= h((string) $order['tax_rate']) ?>%)</span><strong><?= money((float) $order['tax']) ?></strong></div><div><span><?= $pickup ? 'Store pickup' : 'Delivery' ?></span><strong><?= (float) $order['shipping'] === 0.0 ? 'Free' : money((float) $order['shipping']) ?></strong></div><div class="invoice-grand"><span>Grand total</span><strong><?= money((float) $order['grand_total']) ?></strong></div></div>
                 <div class="invoice-footer"><span>Thank you for playing with us.</span><span>Tax invoice · Demo project record</span></div>

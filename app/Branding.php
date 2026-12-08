@@ -14,6 +14,7 @@ final class Branding
         'footer_description' => 'Curated gear for the way you play. Built for every first serve, final sprint, and weekend win.',
         'support_email' => '', 'support_phone' => '',
         'pickup_address' => 'Sports Galaxy Store, Kolkata',
+        'pickup_map_url' => '',
         'demo_access' => '1', 'show_categories' => '1', 'show_featured' => '1', 'show_benefits' => '1', 'show_story' => '1', 'show_quote' => '1',
     ];
 
@@ -36,19 +37,42 @@ final class Branding
         if (self::contrast($result['text_color'], $result['background_color']) < 4.5 || self::contrast($result['text_color'], '#ffffff') < 4.5) {
             throw new RuntimeException('Choose a darker text colour and a lighter page background so text stays readable.');
         }
-        foreach (['announcement_text' => [0, 160], 'hero_title' => [2, 120], 'hero_description' => [2, 300], 'hero_button_text' => [2, 40], 'footer_description' => [0, 300], 'support_email' => [0, 190], 'support_phone' => [0, 30], 'pickup_address' => [3, 255]] as $key => [$min, $max]) {
+        foreach (['announcement_text' => [0, 160], 'hero_title' => [2, 120], 'hero_description' => [2, 300], 'hero_button_text' => [2, 40], 'footer_description' => [0, 300], 'support_email' => [0, 190], 'support_phone' => [0, 30], 'pickup_address' => [3, 255], 'pickup_map_url' => [0, 2048]] as $key => [$min, $max]) {
             $value = trim((string) ($settings[$key] ?? self::DEFAULTS[$key]));
             if (mb_strlen($value) < $min || mb_strlen($value) > $max) throw new RuntimeException('Check the length of ' . str_replace('_', ' ', $key) . '.');
             $result[$key] = $value;
         }
         if ($result['support_email'] !== '' && !filter_var($result['support_email'], FILTER_VALIDATE_EMAIL)) throw new RuntimeException('Enter a valid support email.');
         if ($result['support_phone'] !== '' && preg_match('/^\+?[0-9 ()-]{7,30}$/D', $result['support_phone']) !== 1) throw new RuntimeException('Enter a valid support phone number.');
+        if (self::googleMapsUrl($result['pickup_map_url']) === null && $result['pickup_map_url'] !== '') {
+            throw new RuntimeException('Enter a valid HTTPS Google Maps link, such as a maps.app.goo.gl share link.');
+        }
         foreach (['heading_font' => ['classic', 'modern', 'rounded'], 'card_style' => ['rounded', 'square'], 'catalogue_columns' => ['3', '4'], 'demo_access' => ['0', '1'], 'show_categories' => ['0', '1'], 'show_featured' => ['0', '1'], 'show_benefits' => ['0', '1'], 'show_story' => ['0', '1'], 'show_quote' => ['0', '1']] as $key => $allowed) {
             $value = (string) ($settings[$key] ?? self::DEFAULTS[$key]);
             if (!in_array($value, $allowed, true)) throw new RuntimeException('Choose a valid ' . str_replace('_', ' ', $key) . '.');
             $result[$key] = $value;
         }
         return $result;
+    }
+
+    public static function googleMapsUrl(string $value): ?string
+    {
+        $value = trim($value);
+        if ($value === '') return null;
+        $parts = parse_url($value);
+        if (!is_array($parts) || strtolower((string) ($parts['scheme'] ?? '')) !== 'https'
+            || isset($parts['user']) || isset($parts['pass']) || isset($parts['port'])) {
+            return null;
+        }
+        $host = strtolower((string) ($parts['host'] ?? ''));
+        $path = strtolower((string) ($parts['path'] ?? '/'));
+        $isGoogleMaps = match ($host) {
+            'maps.app.goo.gl', 'maps.google.com' => true,
+            'goo.gl' => str_starts_with($path, '/maps/'),
+            'google.com', 'www.google.com' => preg_match('~^/maps(?:/|$)~D', $path) === 1,
+            default => false,
+        };
+        return $isGoogleMaps ? $value : null;
     }
 
     private static function luminance(string $hex): float
