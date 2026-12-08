@@ -265,7 +265,7 @@ function render_home(): void
 
     <?php endif; ?><?php if (shop_settings()['show_quote'] === '1'): ?><section class="quote-strip">
         <span class="quote-mark">“</span>
-        <p>Sport isn’t just what you play. It’s how you show up.</p>
+        <p>Sport isn’t just what you play. It’s how you show up.”</p>
     </section>
     <?php endif; ?>
     <?php
