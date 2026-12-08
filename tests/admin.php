@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__ . '/../app/bootstrap.php';
 $path = sys_get_temp_dir() . '/galaxy-admin-' . bin2hex(random_bytes(8)) . '.json';
+$rateLimitPath = $path . '-rate-limit.json';
 $repository = new Store($path);
 $checks = 0;
 function verify(bool $condition, string $message): void {
@@ -35,16 +36,30 @@ try {
 
     $customerRecord = $repository->customerDirectoryRecord(2);
     verify($customerRecord['id'] === 2 && $customerRecord['email'] === $customer['email']
-        && count($customerRecord['addresses']) === 1 && $customerRecord['addresses'][0]['order_count'] === 2,
-        'Customer directory includes profile details and deduplicated order addresses');
+        && count($customerRecord['addresses']) === 1 && $customerRecord['addresses'][0]['order_count'] === 2
+        && $customerRecord['total_orders'] === 2,
+        'Customer directory includes profile details, total orders, and deduplicated order addresses');
+    verify(count($repository->customerDirectory($customer['email'])) === 1
+        && count($repository->customerDirectory($customerRecord['addresses'][0]['order_number'])) === 1
+        && $repository->customerDirectory('no matching customer') === [],
+        'Customer directory search matches profile and order details');
     verify($repository->customerDirectoryRecord(1) === null, 'Customer export lookup excludes administrator accounts');
-    denied(fn() => $repository->manageCustomerAccess(2, 'deactivate', $customer), 'Customer access management is admin only');
-    $deactivatedCustomer = $repository->manageCustomerAccess(2, 'deactivate', $second);
-    verify(!$deactivatedCustomer['is_active'] && $repository->authenticate($customer['email'], 'Customer@123') === null,
-        'Deactivating a customer blocks sign-in');
-    $reactivatedCustomer = $repository->manageCustomerAccess(2, 'activate', $second);
+    denied(fn() => $repository->manageCustomerAccess(2, 'deactivate', 'Access review needed', $customer), 'Customer access management is admin only');
+    denied(fn() => $repository->manageCustomerAccess(2, 'deactivate', '', $second), 'Customer deactivation requires a reason');
+    denied(fn() => $repository->manageCustomerAccess(2, 'deactivate', 'bad', $second), 'Customer deactivation reason must meet its minimum length');
+    $customerReason = 'Account details require verification';
+    $deactivatedCustomer = $repository->manageCustomerAccess(2, 'deactivate', $customerReason, $second);
+    $deactivationNotice = $repository->authenticateWithNotice($customer['email'], 'Customer@123')['notice'];
+    $wrongPasswordNotice = $repository->authenticateWithNotice($customer['email'], 'wrong-password')['notice'];
+    verify(!$deactivatedCustomer['is_active'] && $deactivatedCustomer['account_reason'] === $customerReason
+        && end($deactivatedCustomer['account_events'])['reason'] === $customerReason
+        && $repository->authenticate($customer['email'], 'Customer@123') === null
+        && $deactivationNotice !== null && str_contains($deactivationNotice, $customerReason)
+        && $wrongPasswordNotice === null,
+        'Deactivation blocks sign-in and reveals the saved reason only after password verification');
+    $reactivatedCustomer = $repository->manageCustomerAccess(2, 'activate', '', $second);
     verify($reactivatedCustomer['is_active'] && $reactivatedCustomer['auth_version'] === $deactivatedCustomer['auth_version'] + 1
-        && $repository->authenticate($customer['email'], 'Customer@123') !== null, 'Reactivating a customer restores sign-in and invalidates prior sessions');
+        && $reactivatedCustomer['account_reason'] === '' && $repository->authenticate($customer['email'], 'Customer@123') !== null, 'Reactivating a customer restores sign-in and invalidates prior sessions');
 
     $attributes = ['name' => 'Swimming', 'icon' => '🏊', 'color' => 'blue'];
     foreach ([$customer, $courier] as $actor) denied(fn() => $repository->saveCategory($attributes, $actor), 'Category management is admin only');
@@ -112,7 +127,16 @@ try {
     foreach ([['heading_font' => 'url(evil)'], ['card_style' => 'evil'], ['catalogue_columns' => '12'], ['show_story' => 'yes'], ['support_email' => 'bad'], ['support_phone' => 'bad'], ['hero_title' => str_repeat('a', 121)], ['pickup_map_url' => 'javascript:alert(1)'], ['pickup_map_url' => 'https://example.com/maps'], ['secondary_color' => 'red;evil']] as $invalid) denied(fn() => $repository->saveBranding($invalid, $second), 'Invalid customization rejected atomically');
     $repository->resetBranding($second);
     verify($repository->settings()['hero_title'] === Branding::DEFAULTS['hero_title'] && $repository->settings()['show_story'] === '1', 'Reset restores all website options');
+    $rateLimitRepository = new Store($rateLimitPath);
+    $rateLimitAdmin = $rateLimitRepository->user(1);
+    $rateLimitCustomer = $rateLimitRepository->user(2);
+    $rateLimitRepository->manageCustomerAccess(2, 'deactivate', 'Account review pending', $rateLimitAdmin);
+    $rateLimitRepository->authenticateWithNotice($rateLimitCustomer['email'], 'Customer@123');
+    for ($attempt = 0; $attempt < 19; $attempt++) $rateLimitRepository->authenticateWithNotice($rateLimitCustomer['email'], 'wrong-password');
+    $rateLimitedAttempt = $rateLimitRepository->authenticateWithNotice($rateLimitCustomer['email'], 'Customer@123');
+    verify($rateLimitedAttempt['user'] === null && $rateLimitedAttempt['notice'] === null,
+        'Deactivation notices remain protected by the login rate limit');
     echo "Passed $checks administrator checks.\n";
 } finally {
-    @unlink($path); @unlink($path . '.lock');
+    @unlink($path); @unlink($path . '.lock'); @unlink($rateLimitPath); @unlink($rateLimitPath . '.lock');
 }

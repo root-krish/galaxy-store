@@ -75,12 +75,19 @@ trait AdminOperations
         });
     }
 
-    public function customerDirectory(): array
+    public function customerDirectory(string $search = ''): array
     {
         $data = $this->read();
         $customers = array_values(array_filter($data['users'], static fn(array $user): bool => $user['role'] === 'customer'));
         usort($customers, static fn(array $a, array $b): int => (int) $a['id'] <=> (int) $b['id']);
-        return array_map(fn(array $customer): array => $this->customerDirectoryEntry($data, $customer), $customers);
+        $entries = array_map(fn(array $customer): array => $this->customerDirectoryEntry($data, $customer), $customers);
+        $needle = mb_strtolower(trim($search));
+        if ($needle === '') return $entries;
+        return array_values(array_filter($entries, static function (array $customer) use ($needle): bool {
+            $values = [$customer['id'], $customer['name'], $customer['email'], $customer['phone'], $customer['total_orders'], $customer['account_reason'], $customer['is_active'] ? 'active' : 'deactivated'];
+            foreach ($customer['addresses'] as $address) $values = array_merge($values, array_values($address));
+            return str_contains(mb_strtolower(implode(' ', array_map('strval', $values))), $needle);
+        }));
     }
 
     public function customerDirectoryRecord(int $customerId): ?array
@@ -95,11 +102,11 @@ trait AdminOperations
     private function customerDirectoryEntry(array $data, array $customer): array
     {
         $addresses = [];
+        $totalOrders = 0;
         foreach ($data['orders'] as $order) {
-            if ((int) $order['user_id'] !== (int) $customer['id']
-                || ($order['fulfillment_type'] ?? 'delivery') === 'store_pickup') {
-                continue;
-            }
+            if ((int) $order['user_id'] !== (int) $customer['id']) continue;
+            $totalOrders++;
+            if (($order['fulfillment_type'] ?? 'delivery') === 'store_pickup') continue;
             $source = $order['address'] ?? [];
             $address = [
                 'recipient' => trim((string) ($source['recipient'] ?? '')),
@@ -131,13 +138,15 @@ trait AdminOperations
             'email' => (string) $customer['email'],
             'phone' => (string) $customer['phone'],
             'is_active' => (bool) $customer['is_active'],
+            'total_orders' => $totalOrders,
+            'account_reason' => (string) ($customer['account_reason'] ?? ''),
             'addresses' => $addresses,
         ];
     }
 
-    public function manageCustomerAccess(int $customerId, string $operation, array $actor): array
+    public function manageCustomerAccess(int $customerId, string $operation, string $reason, array $actor): array
     {
-        return $this->write(function (array &$data) use ($customerId, $operation, $actor): array {
+        return $this->write(function (array &$data) use ($customerId, $operation, $reason, $actor): array {
             $this->requireAdmin($data, $actor);
             $index = $this->findIndex($data['users'], $customerId);
             if ($index === null || $data['users'][$index]['role'] !== 'customer' || !empty($data['users'][$index]['deleted_at'])) {
@@ -146,6 +155,10 @@ trait AdminOperations
             if (!in_array($operation, ['activate', 'deactivate'], true)) {
                 throw new RuntimeException('Choose activate or deactivate for the customer account.');
             }
+            $reason = trim($reason);
+            if ($operation === 'deactivate' && (mb_strlen($reason) < 5 || mb_strlen($reason) > 500)) {
+                throw new RuntimeException('Enter a deactivation reason between 5 and 500 characters.');
+            }
             $customer =& $data['users'][$index];
             $activate = $operation === 'activate';
             if ((bool) $customer['is_active'] === $activate) {
@@ -153,12 +166,12 @@ trait AdminOperations
             }
             $now = date('Y-m-d H:i:s');
             $eventAction = $activate ? 'restore' : 'block';
-            $reason = $activate ? 'Customer account activated by administrator.' : 'Customer account deactivated by administrator.';
+            $eventReason = $activate ? 'Customer account activated by administrator.' : $reason;
             $customer['is_active'] = $activate;
             $customer['auth_version'] = (int) ($customer['auth_version'] ?? 0) + 1;
-            $customer['account_reason'] = $reason;
+            $customer['account_reason'] = $activate ? '' : $reason;
             $customer['account_events'] ??= [];
-            $customer['account_events'][] = ['action' => $eventAction, 'reason' => $reason, 'at' => $now, 'actor' => $actor['name'], 'actor_id' => $actor['id']];
+            $customer['account_events'][] = ['action' => $eventAction, 'reason' => $eventReason, 'at' => $now, 'actor' => $actor['name'], 'actor_id' => $actor['id']];
             return $customer;
         });
     }

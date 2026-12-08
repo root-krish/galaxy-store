@@ -61,22 +61,36 @@ final class Store
 
     public function authenticate(string $email, string $password): ?array
     {
-        return $this->write(function (array &$data) use ($email, $password): ?array {
+        return $this->authenticateWithNotice($email, $password)['user'];
+    }
+
+    public function authenticateWithNotice(string $email, string $password): array
+    {
+        return $this->write(function (array &$data) use ($email, $password): array {
             $now = time();
             $limits = array_filter($data['settings']['login_limits'] ?? [], static fn(array $entry): bool => $entry['until'] > $now);
             $keys = [hash('sha256', 'email:' . mb_strtolower(trim($email))), hash('sha256', 'ip:' . ($_SERVER['REMOTE_ADDR'] ?? 'cli'))];
-            foreach ($keys as $key) if (($limits[$key]['count'] ?? 0) >= 20) return null;
+            foreach ($keys as $key) if (($limits[$key]['count'] ?? 0) >= 20) return ['user' => null, 'notice' => null];
             $matched = null;
+            $notice = null;
             foreach ($data['users'] as $user) {
-                if (mb_strtolower($user['email']) === mb_strtolower(trim($email)) && $user['is_active'] && $this->accountAllowed($user, $data)
-                    && password_verify($password, $user['password_hash'])) { $matched = $user; break; }
+                if (mb_strtolower($user['email']) !== mb_strtolower(trim($email)) || !password_verify($password, $user['password_hash'])) continue;
+                if ($user['is_active'] && $this->accountAllowed($user, $data)) {
+                    $matched = $user;
+                } elseif ($user['role'] === 'customer' && !$user['is_active']) {
+                    $reason = trim((string) ($user['account_reason'] ?? ''));
+                    $notice = $reason === ''
+                        ? 'Your customer account is deactivated. Contact the store administrator for help.'
+                        : 'Your customer account is deactivated. Reason: ' . $reason;
+                }
+                break;
             }
             foreach ($keys as $key) {
                 if ($matched) unset($limits[$key]);
                 else $limits[$key] = ['count' => ($limits[$key]['count'] ?? 0) + 1, 'until' => $limits[$key]['until'] ?? $now + 900];
             }
             $data['settings']['login_limits'] = array_slice($limits, -10000, null, true);
-            return $matched;
+            return ['user' => $matched, 'notice' => $matched ? null : $notice];
         });
     }
 

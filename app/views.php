@@ -706,7 +706,7 @@ function render_admin_page(array $user): void
             <?php elseif ($tab === 'admins'): ?>
                 <?php render_administrators_admin(); ?>
             <?php elseif ($tab === 'customers'): ?>
-                <?php render_customers_admin(store()->customerDirectory()); ?>
+                <?php $customerSearch = trim((string) ($_GET['customer_q'] ?? '')); render_customers_admin(store()->customerDirectory($customerSearch), $customerSearch); ?>
             <?php elseif ($tab === 'settings'): ?>
                 <?php render_branding_settings(); ?>
             <?php elseif ($tab === 'partners'): ?>

@@ -54,19 +54,33 @@ function render_administrators_admin(): void
     <?php
 }
 
-function render_customers_admin(array $customers): void
+function render_customers_admin(array $customers, string $search = ''): void
 {
     ?>
-    <div class="workspace-content-head"><div><p class="eyebrow">CUSTOMER ACCOUNTS</p><h2>Customer directory.</h2><p>Contact details and delivery addresses are drawn from customer profiles and order history.</p></div><span class="date-chip"><?= count($customers) ?> customer<?= count($customers) === 1 ? '' : 's' ?></span></div>
-    <section class="admin-card inventory-table-card"><div class="admin-card-head"><div><h3>Customers and account access</h3></div><span class="table-hint">Deactivating signs them out and blocks future sign-in; orders remain unchanged.</span></div>
+    <div class="workspace-content-head"><div><p class="eyebrow">CUSTOMER ACCOUNTS</p><h2>Customer directory.</h2><p>Contact details and delivery addresses are drawn from customer profiles and order history.</p></div><span class="date-chip"><?= count($customers) ?> matching customer<?= count($customers) === 1 ? '' : 's' ?></span></div>
+    <div class="customer-directory-tools">
+        <form method="get" class="finance-filters customer-search-form">
+            <input type="hidden" name="page" value="admin"><input type="hidden" name="tab" value="customers">
+            <label>Search customers<input type="search" name="customer_q" value="<?= h($search) ?>" placeholder="Name, email, phone, ID, address, order..." aria-label="Search customers by profile and order details"></label>
+            <button class="button button-small button-dark" type="submit">Search</button>
+            <?php if ($search !== ''): ?><a class="text-link" href="<?= h(url('admin', ['tab' => 'customers'])) ?>">Clear</a><?php endif; ?>
+        </form>
+        <div class="customer-export-actions">
+            <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="export_customers"><input type="hidden" name="return_page" value="admin"><input type="hidden" name="return_tab" value="customers"><input type="hidden" name="export_all" value="1"><button class="button button-small button-dark" type="submit">Export all customers</button></form>
+            <form method="post" id="export-selected-customers"><?= csrf_field() ?><input type="hidden" name="action" value="export_customers"><input type="hidden" name="return_page" value="admin"><input type="hidden" name="return_tab" value="customers"><button class="button button-small button-primary" type="submit">Export selected</button></form>
+        </div>
+    </div>
+    <section class="admin-card inventory-table-card"><div class="admin-card-head"><div><h3>Customers and account access</h3></div><span class="table-hint">Deactivation signs customers out and blocks future sign-in; orders remain unchanged.</span></div>
         <?php if ($customers): ?>
-            <div class="table-scroll"><table class="admin-table"><thead><tr><th>User ID</th><th>Customer</th><th>Email</th><th>Phone</th><th>Delivery addresses</th><th>Account</th><th>Actions</th></tr></thead><tbody>
+            <div class="table-scroll"><table class="admin-table"><thead><tr><th>Select</th><th>User ID</th><th>Customer</th><th>Email</th><th>Phone</th><th>Total orders</th><th>Delivery addresses</th><th>Account</th><th>Actions</th></tr></thead><tbody>
                 <?php foreach ($customers as $customer): ?>
                     <tr>
+                        <td><input type="checkbox" name="customer_ids[]" form="export-selected-customers" value="<?= (int) $customer['id'] ?>" aria-label="Select <?= h($customer['name']) ?> for export" required></td>
                         <td><?= (int) $customer['id'] ?></td>
                         <td><?= h($customer['name']) ?></td>
                         <td><a href="mailto:<?= h($customer['email']) ?>"><?= h($customer['email']) ?></a></td>
                         <td><a href="tel:<?= h($customer['phone']) ?>"><?= h($customer['phone']) ?></a></td>
+                        <td><?= (int) $customer['total_orders'] ?></td>
                         <td>
                             <?php if ($customer['addresses']): ?>
                                 <details><summary><?= count($customer['addresses']) ?> address<?= count($customer['addresses']) === 1 ? '' : 'es' ?></summary>
@@ -76,16 +90,25 @@ function render_customers_admin(array $customers): void
                                 <small>No delivery address in order history</small>
                             <?php endif; ?>
                         </td>
-                        <td><span class="status-pill <?= $customer['is_active'] ? 'success' : 'danger' ?>"><?= $customer['is_active'] ? 'Active' : 'Deactivated' ?></span></td>
-                        <td><div class="row-actions">
+                        <td><span class="status-pill <?= $customer['is_active'] ? 'success' : 'danger' ?>"><?= $customer['is_active'] ? 'Active' : 'Deactivated' ?></span><?php if (!$customer['is_active'] && $customer['account_reason'] !== ''): ?><small class="customer-account-reason">Reason: <?= h($customer['account_reason']) ?></small><?php endif; ?></td>
+                        <td><div class="row-actions customer-row-actions">
                             <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="export_customer"><input type="hidden" name="return_page" value="admin"><input type="hidden" name="return_tab" value="customers"><input type="hidden" name="customer_id" value="<?= (int) $customer['id'] ?>"><button class="text-button" type="submit">Export for Excel</button></form>
-                            <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="manage_customer_access"><input type="hidden" name="return_page" value="admin"><input type="hidden" name="return_tab" value="customers"><input type="hidden" name="customer_id" value="<?= (int) $customer['id'] ?>"><input type="hidden" name="operation" value="<?= $customer['is_active'] ? 'deactivate' : 'activate' ?>"><button class="text-button" type="submit" onclick="return confirm('<?= $customer['is_active'] ? 'Deactivate this customer? They will be signed out and unable to sign in until reactivated.' : 'Reactivate this customer account?' ?>')"><?= $customer['is_active'] ? 'Deactivate' : 'Activate' ?></button></form>
+                            <?php if ($customer['is_active']): ?>
+                                <details class="customer-deactivation"><summary>Deactivate</summary>
+                                    <form method="post" class="customer-deactivation-form"><?= csrf_field() ?><input type="hidden" name="action" value="manage_customer_access"><input type="hidden" name="return_page" value="admin"><input type="hidden" name="return_tab" value="customers"><input type="hidden" name="customer_id" value="<?= (int) $customer['id'] ?>"><input type="hidden" name="operation" value="deactivate">
+                                        <label>Reason shown to customer<textarea name="reason" required minlength="5" maxlength="500" rows="3" placeholder="Explain why this account is being deactivated"></textarea></label>
+                                        <button class="text-button" type="submit" onclick="return confirm('Deactivate this customer? The reason will be shown when they next sign in.')">Deactivate account</button>
+                                    </form>
+                                </details>
+                            <?php else: ?>
+                                <form method="post"><?= csrf_field() ?><input type="hidden" name="action" value="manage_customer_access"><input type="hidden" name="return_page" value="admin"><input type="hidden" name="return_tab" value="customers"><input type="hidden" name="customer_id" value="<?= (int) $customer['id'] ?>"><input type="hidden" name="operation" value="activate"><button class="text-button" type="submit" onclick="return confirm('Reactivate this customer account?')">Activate</button></form>
+                            <?php endif; ?>
                         </div></td>
                     </tr>
                 <?php endforeach; ?>
             </tbody></table></div>
         <?php else: ?>
-            <p class="quiet-copy">No customer accounts have been registered yet.</p>
+            <p class="quiet-copy"><?= $search !== '' ? 'No customers match that search.' : 'No customer accounts have been registered yet.' ?></p>
         <?php endif; ?>
     </section>
     <?php
