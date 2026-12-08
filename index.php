@@ -201,6 +201,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 flash('success', $product['name'] . ' has been saved to the catalog.');
                 post_return_page('admin');
 
+            case 'delete_product':
+                $actor = require_role('admin');
+                store()->deleteProduct((int) ($_POST['product_id'] ?? 0), $actor);
+                flash('success', 'Product deleted from the catalog.');
+                post_return_page('admin');
+
             case 'adjust_stock':
                 $actor = require_role('admin');
                 $delta = (int) ($_POST['delta'] ?? 0);

@@ -193,14 +193,14 @@ final class Store
         $name = trim((string) ($attributes['name'] ?? ''));
         $email = mb_strtolower(trim((string) ($attributes['email'] ?? '')));
         $phone = trim((string) ($attributes['phone'] ?? ''));
-        $digits = preg_replace('/[^0-9]/', '', $phone) ?? '';
-        if (str_starts_with($digits, '91') && strlen($digits) === 12) {
-            $digits = substr($digits, 2);
+        if (preg_match('/^(?=.*[a-zA-Z])[a-zA-Z ]{3,50}$/D', $name) !== 1) {
+            throw new RuntimeException('Enter a name using 3–50 letters and spaces, for example Ananya Roy.');
         }
-        if (preg_match('/^[a-zA-Z\s]{3,50}$/D', $name) !== 1
-            || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190
-            || preg_match('/^[6-9][0-9]{9}$/D', $digits) !== 1) {
-            throw new RuntimeException('Enter a 3 to 50 character alphabetic name, a valid email address, and a 10-digit Indian mobile number.');
+        if (preg_match('/^[6-9][0-9]{9}$/D', $phone) !== 1) {
+            throw new RuntimeException('Enter a 10-digit Indian mobile number starting with 6–9, for example 9876543210.');
+        }
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) {
+            throw new RuntimeException('Enter a valid email address.');
         }
         foreach ($data['users'] as $user) {
             if ((int) $user['id'] !== $excludeId && mb_strtolower($user['email']) === $email) {
@@ -400,15 +400,14 @@ final class Store
                 throw new RuntimeException('A customer or delivery partner account is required to place an order.');
             }
             $recipient = trim((string) ($checkout['recipient'] ?? ''));
-            $phone = preg_replace('/[^0-9]/', '', (string) ($checkout['phone'] ?? '')) ?? '';
-            if (str_starts_with($phone, '91') && strlen($phone) === 12) $phone = substr($phone, 2);
+            $phone = trim((string) ($checkout['phone'] ?? ''));
             $fulfillmentType = ($checkout['fulfillment_type'] ?? 'delivery') === 'store_pickup' ? 'store_pickup' : 'delivery';
             $postalCode = trim((string) ($checkout['postal_code'] ?? ''));
-            if (preg_match('/^[a-zA-Z\s]{3,50}$/D', $recipient) !== 1) {
-                throw new RuntimeException('Enter an alphabetic recipient name between 3 and 50 characters.');
+            if (preg_match('/^(?=.*[a-zA-Z])[a-zA-Z ]{3,50}$/D', $recipient) !== 1) {
+                throw new RuntimeException('Enter a name using 3–50 letters and spaces, for example Ananya Roy.');
             }
             if (preg_match('/^[6-9][0-9]{9}$/D', $phone) !== 1) {
-                throw new RuntimeException('Enter a valid 10-digit Indian mobile number.');
+                throw new RuntimeException('Enter a 10-digit Indian mobile number starting with 6–9, for example 9876543210.');
             }
             if ($fulfillmentType === 'delivery') {
                 if (preg_match('/^[1-9][0-9]{5}$/D', $postalCode) !== 1) {

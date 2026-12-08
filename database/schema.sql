@@ -175,7 +175,7 @@ CREATE TABLE IF NOT EXISTS payments (
 
 CREATE TABLE IF NOT EXISTS inventory_movements (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  product_id BIGINT UNSIGNED NOT NULL,
+  product_id BIGINT UNSIGNED NULL,
   movement_type ENUM('receipt', 'sale', 'adjustment', 'return', 'cancellation') NOT NULL,
   quantity_delta INT NOT NULL,
   unit_cost DECIMAL(12,2) NULL,
@@ -184,7 +184,7 @@ CREATE TABLE IF NOT EXISTS inventory_movements (
   note VARCHAR(255) NULL,
   created_by BIGINT UNSIGNED NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_inventory_product FOREIGN KEY (product_id) REFERENCES products(id),
+  CONSTRAINT fk_inventory_product FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL,
   CONSTRAINT fk_inventory_actor FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
   INDEX idx_inventory_product_created (product_id, created_at)
 ) ENGINE=InnoDB;

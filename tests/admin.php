@@ -15,7 +15,7 @@ function denied(callable $callback, string $message): void {
 }
 try {
     $admin = $repository->user(1); $customer = $repository->user(2); $courier = $repository->user(3);
-    $account = ['name' => 'Second Admin', 'email' => 'SECOND@example.com', 'phone' => '+91 98765 43210', 'password' => 'Second@123', 'role' => 'customer'];
+    $account = ['name' => 'Second Admin', 'email' => 'SECOND@example.com', 'phone' => '9876543210', 'password' => 'Second@123', 'role' => 'customer'];
     foreach ([$customer, $courier, ['id' => 999, 'role' => 'admin'], array_replace($customer, ['role' => 'admin'])] as $actor) denied(fn() => $repository->createAdministrator($account, $actor), 'Only persisted active admins may create administrators');
     $second = $repository->createAdministrator($account, $admin);
     verify($second['role'] === 'admin' && $second['email'] === 'second@example.com' && $second['created_by'] === 1, 'Admin creates another admin with normalized details');
@@ -50,6 +50,15 @@ try {
     $product = $repository->saveProduct($gear);
     verify($repository->products(null, $category['id'])[0]['id'] === $product['id'] && $product['visual'] === '🏊', 'New gear uses newly created category and custom icon');
     denied(fn() => $repository->deleteCategory($category['id'], $admin), 'Category deletion is blocked while products reference it');
+    denied(fn() => $repository->deleteProduct(5, $admin), 'Product deletion is blocked when an active order references it');
+    denied(fn() => $repository->deleteProduct($product['id'], $customer), 'Only admins can delete products');
+    $repository->deleteProduct($product['id'], $admin);
+    verify($repository->product($product['id']) === null, 'Admin can delete a product without active orders');
+    $repository->deleteCategory($category['id'], $admin);
+    verify($repository->category($category['id']) === null, 'Category becomes deletable after its product is removed');
+    $repository->deleteProduct(6, $admin);
+    verify($repository->product(6) === null && $repository->order(1)['lines'][1]['product_id'] === null
+        && $repository->order(1)['lines'][1]['name'] === 'Pulse Flex Yoga Mat', 'Deleting sold gear preserves order snapshots and releases product references');
     $emptyCategory = $repository->saveCategory(['name' => 'Archive', 'icon' => '⚽', 'color' => 'lime'], $admin);
     $repository->deleteCategory($emptyCategory['id'], $admin);
     verify($repository->category($emptyCategory['id']) === null, 'Unreferenced category can be deleted');

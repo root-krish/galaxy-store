@@ -18,4 +18,15 @@ try { $s->createOrder($customer, [1=>99999], ['payment_method'=>'cod']); throw n
 if ($s->product(1)['stock'] !== $before) throw new RuntimeException('Rollback failed');
 $pdo = new PDO(getenv('SG_DB_DSN'), getenv('SG_DB_USER') ?: '', getenv('SG_DB_PASSWORD') ?: '');
 if ((int) $pdo->query('SELECT COUNT(*) FROM sg_order_items')->fetchColumn() < 3) throw new RuntimeException('Order lines missing');
-echo "MySQL import, checkout, stock rollback, cancellation, wishlist and relational lines passed\n";
+$s->deleteProduct(1, $admin);
+if ($s->product(1) !== null || $s->order(1)['lines'][0]['product_id'] !== null) throw new RuntimeException('Product deletion did not preserve order history');
+if ((int) $pdo->query('SELECT COUNT(*) FROM sg_products WHERE id=1')->fetchColumn() !== 0
+    || (int) $pdo->query('SELECT COUNT(*) FROM sg_order_items WHERE product_id=1')->fetchColumn() !== 0) {
+    throw new RuntimeException('Product or relational order-item references were not deleted');
+}
+$category = $s->saveCategory(['name' => 'MySQL delete test ' . bin2hex(random_bytes(3)), 'icon' => '⚽', 'color' => 'lime'], $admin);
+$product = $s->saveProduct(array_replace($s->product(2), ['id' => 0, 'sku' => 'MYSQL-' . strtoupper(bin2hex(random_bytes(4))), 'name' => 'MySQL delete test gear', 'category_id' => $category['id'], 'stock' => 0]));
+$s->deleteProduct($product['id'], $admin);
+$s->deleteCategory($category['id'], $admin);
+if ($s->product($product['id']) !== null || $s->category($category['id']) !== null) throw new RuntimeException('Deleted catalog records were not persisted');
+echo "MySQL import, checkout, stock rollback, cancellation, wishlist, order history, and catalog deletion passed\n";

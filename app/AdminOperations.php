@@ -130,6 +130,37 @@ trait AdminOperations
         });
     }
 
+    public function deleteProduct(int $id, array $actor): void
+    {
+        $this->write(function (array &$data) use ($id, $actor): void {
+            $this->requireAdmin($data, $actor);
+            $product = $this->findById($data['products'], $id);
+            if (!$product) throw new RuntimeException('Product not found.');
+            foreach ($data['orders'] as $order) {
+                if (in_array($order['status'], ['delivered', 'cancelled'], true)) continue;
+                foreach ($order['lines'] as $line) {
+                    if ((int) ($line['product_id'] ?? 0) === $id) {
+                        throw new RuntimeException('Cannot delete this product while it is in an active order. Complete or cancel that order first.');
+                    }
+                }
+            }
+
+            foreach ($data['orders'] as &$order) {
+                foreach ($order['lines'] as &$line) {
+                    if ((int) ($line['product_id'] ?? 0) === $id) $line['product_id'] = null;
+                }
+            }
+            unset($line, $order);
+            $data['inventory_movements'] ??= [];
+            foreach ($data['inventory_movements'] as &$movement) {
+                if ((int) ($movement['product_id'] ?? 0) === $id) $movement['product_id'] = null;
+            }
+            unset($movement);
+            $index = $this->findIndex($data['products'], $id);
+            array_splice($data['products'], $index, 1);
+        });
+    }
+
     public function serviceablePincodes(): array
     {
         $data = $this->read();

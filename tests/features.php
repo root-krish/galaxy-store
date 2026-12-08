@@ -55,6 +55,12 @@ try {
     $repository->saveProduct($preserve);
     verify($repository->product(1)['image_path'] === $image, 'Omitting a photo preserves it');
     $address = ['recipient' => 'Rohan', 'phone' => '9876543210', 'address' => 'Test Road', 'city' => 'Kolkata', 'postal_code' => '700001', 'payment_method' => 'cod'];
+    foreach (['An', '   ', 'Anne-Marie', 'Avery2'] as $name) {
+        denied(fn() => $repository->createOrder($courier, [1 => 1], array_replace($address, ['recipient' => $name])), 'Checkout recipient names must match the name constraint');
+    }
+    foreach (['5876543210', '987654321', '+91 98765 43210'] as $phone) {
+        denied(fn() => $repository->createOrder($courier, [1 => 1], array_replace($address, ['phone' => $phone])), 'Checkout phone must be exactly 10 digits starting 6–9');
+    }
     $order = $repository->createOrder($courier, [1 => 1], $address);
     verify($order['user_id'] === $courier['id'], 'Courier can purchase');
     verify($order['lines'][0]['image_path'] === $image, 'Receipt keeps its product photo snapshot');
@@ -81,7 +87,7 @@ try {
     denied(fn() => $repository->saveProduct(array_replace($repository->product(1), ['image_path' => 'http://example.com/a.png'])), 'Untrusted image path rejected');
 
     $oldOrderName = $repository->order(1)['customer_name'];
-    $contact = ['name' => 'Ananya Updated', 'email' => 'ANANYA.NEW@example.com', 'phone' => '+91 98765 43210', 'id' => 1, 'role' => 'admin'];
+    $contact = ['name' => 'Ananya Updated', 'email' => 'ANANYA.NEW@example.com', 'phone' => '9876543210', 'id' => 1, 'role' => 'admin'];
     $updated = $repository->updateCustomerProfile($contact, $customer);
     verify($updated['id'] === 2 && $updated['role'] === 'customer', 'Customer edits only their own permitted fields');
     verify($updated['email'] === 'ananya.new@example.com', 'Updated email normalized');
@@ -91,6 +97,12 @@ try {
     denied(fn() => $repository->updateCustomerProfile($contact, $courier), 'Courier cannot edit own contact details');
     denied(fn() => $repository->updateCustomerProfile(array_replace($contact, ['email' => $admin['email']]), $customer), 'Duplicate contact email rejected');
     denied(fn() => $repository->updateCustomerProfile(array_replace($contact, ['phone' => 'abcdefghi']), $customer), 'Invalid contact phone rejected');
+    foreach (['An', '   ', 'Anne-Marie', 'Avery2'] as $name) {
+        denied(fn() => $repository->updateCustomerProfile(array_replace($contact, ['name' => $name]), $customer), 'Names must contain 3–50 letters and spaces and at least one letter');
+    }
+    foreach (['5876543210', '987654321', '+91 98765 43210'] as $phone) {
+        denied(fn() => $repository->updateCustomerProfile(array_replace($contact, ['phone' => $phone]), $customer), 'Phone numbers must be exactly 10 digits starting 6–9');
+    }
     $partnerContact = ['name' => 'Partner Updated', 'email' => 'updated.partner@example.com', 'phone' => '9876543210', 'password' => 'Changed@123', 'role' => 'admin'];
     denied(fn() => $repository->updateDeliveryPartner(3, $partnerContact, $customer), 'Customer cannot edit partner details');
     denied(fn() => $repository->updateDeliveryPartner(3, $partnerContact, $courier), 'Courier cannot edit partner details');
