@@ -21,7 +21,7 @@ function render_header(string $title, string $page): void
 </head>
 <body class="cards-<?= h(shop_settings()['card_style']) ?> catalogue-cols-<?= h(shop_settings()['catalogue_columns']) ?>">
 <div class="site-shell">
-    <?php if (shop_settings()['announcement_text'] !== ''): ?><div class="announcement"><span class="announce-dot"></span><span><?= h(shop_settings()['announcement_text']) ?></span><span class="announcement-right">Secure checkout ✦ Live order tracking</span></div><?php endif; ?>
+    <?php if (shop_settings()['announcement_text'] !== ''): ?><div class="announcement"><span class="announce-dot"></span><span><?= h(shop_settings()['announcement_text']) ?></span>    <span class="announcement-right">Secure checkout · Live order tracking</span></div><?php endif; ?>
     <header class="site-header">
         <div class="nav-wrap">
             <a class="brand" href="<?= h(url('home')) ?>" aria-label="<?= h(shop_name()) ?> home">
@@ -115,7 +115,7 @@ function render_footer(): void
         </div>
         <div class="footer-bottom">
             <span>© <?= date('Y') ?> <?= h(shop_name()) ?></span>
-            <span>Made for the love of the game <b>✦</b></span>
+            <span>Made for the love of the game</span>
             <span>Demo payment &amp; local data mode</span>
         </div>
     </footer>
@@ -218,13 +218,12 @@ function render_home(): void
             <div class="orbit orbit-large"></div><div class="orbit orbit-mid"></div><div class="orbit orbit-small"></div>
             <div class="hero-stat stat-one"><strong>48h</strong><span>dispatch</span></div>
             <div class="hero-stat stat-two"><strong>12k+</strong><span>players equipped</span></div>
-            <div class="constellation c-one">✦</div><div class="constellation c-two">✦</div><div class="constellation c-three">·</div>
         </div>
         <div class="hero-scroll">SCROLL TO EXPLORE <span>↓</span></div>
     </section>
 
     <?php if (shop_settings()['show_benefits'] === '1'): ?><section class="benefit-strip">
-        <div><span class="benefit-icon">✦</span><p><strong>Authentic equipment</strong><small>From trusted sport brands</small></p></div>
+        <div><span class="benefit-icon">✓</span><p><strong>Authentic equipment</strong><small>From trusted sport brands</small></p></div>
         <div><span class="benefit-icon">↗</span><p><strong>Quick dispatch</strong><small>Orders packed in 48 hours</small></p></div>
         <div><span class="benefit-icon">◈</span><p><strong>Secure payments</strong><small>COD, card and UPI options</small></p></div>
         <div><span class="benefit-icon">⌁</span><p><strong>Always in the loop</strong><small>Track every delivery step</small></p></div>
@@ -237,7 +236,6 @@ function render_home(): void
                 <a class="category-card category-<?= h($category['color']) ?>" href="<?= h(url('shop', ['category' => $category['id']])) ?>">
                     <span class="category-icon"><?= category_visual($category) ?></span>
                     <span><strong><?= h($category['name']) ?></strong><small>Shop now <i>→</i></small></span>
-                    <span class="category-spark">✦</span>
                 </a>
             <?php endforeach; ?>
         </div>
@@ -262,13 +260,12 @@ function render_home(): void
             <div><strong>48h</strong><span>dispatch<br>promise</span></div>
             <div><strong>100%</strong><span>stock<br>visibility</span></div>
         </div>
-        <div class="story-orb"><span>✦</span></div>
+        <div class="story-orb" aria-hidden="true"></div>
     </section>
 
     <?php endif; ?><?php if (shop_settings()['show_quote'] === '1'): ?><section class="quote-strip">
         <span class="quote-mark">“</span>
         <p>Sport isn’t just what you play. It’s how you show up.</p>
-        <span class="quote-star">✦</span>
     </section>
     <?php endif; ?>
     <?php
@@ -287,7 +284,6 @@ function render_shop(): void
             <h1>Built for your next <em>move.</em></h1>
             <p>Search by sport, brand, or product. Every availability label reflects the live store inventory.</p>
         </div>
-        <div class="shop-hero-mark"><span>✦</span><small>PLAY<br>ON</small></div>
     </section>
     <section class="shop-toolbar content-section">
         <form class="search-field" method="get" data-search-form>
@@ -388,6 +384,8 @@ function render_checkout_page(array $user): void
 {
     $cart = store()->cartDetails(cart());
     $quote = store()->quote(cart());
+    $phoneDigits = preg_replace('/[^0-9]/', '', (string) $user['phone']) ?? '';
+    if (str_starts_with($phoneDigits, '91') && strlen($phoneDigits) === 12) $phoneDigits = substr($phoneDigits, 2);
     if ($cart['items'] === []) {
         flash('warning', 'Add something to your cart before checking out.');
         redirect('cart');
@@ -403,14 +401,21 @@ function render_checkout_page(array $user): void
             <input type="hidden" name="action" value="checkout">
             <input type="hidden" name="return_page" value="checkout">
             <section class="checkout-block">
-                <div class="form-block-heading"><span class="form-step">01</span><div><h2>Where should we deliver?</h2><p>We only share the delivery details with your assigned partner.</p></div></div>
-                <div class="form-grid two">
-                    <label>Recipient name<input name="recipient" required pattern="[A-Za-z\s]{3,50}" minlength="3" maxlength="50" value="<?= h($user['name']) ?>" autocomplete="name"></label>
-                    <label>Phone number<input name="phone" required pattern="[6-9][0-9]{9}" maxlength="10" value="<?= h(preg_replace('/[^0-9]/', '', $user['phone'])) ?>" inputmode="tel" autocomplete="tel"></label>
+                <div class="form-block-heading"><span class="form-step">01</span><div><h2>Choose how to receive your order</h2><p>Delivery is available in supported PIN codes; store pickup is free.</p></div></div>
+                <div class="payment-options fulfillment-options">
+                    <label class="payment-choice"><input type="radio" name="fulfillment_type" value="delivery" checked><span><strong>Home delivery</strong><small>Delivered to your address</small></span><i></i></label>
+                    <label class="payment-choice"><input type="radio" name="fulfillment_type" value="store_pickup"><span><strong>Collect from Store</strong><small>Free pickup at <?= h(shop_settings()['pickup_address']) ?></small></span><i></i></label>
+                </div>
+                <div class="form-grid two" data-delivery-fields>
                     <label class="wide">Street address<input name="address" required placeholder="House number, street, area" autocomplete="street-address"></label>
                     <label>City<input name="city" required value="Kolkata" autocomplete="address-level2"></label>
                     <label>PIN code<input name="postal_code" required pattern="[1-9][0-9]{5}" maxlength="6" placeholder="700001" inputmode="numeric" autocomplete="postal-code"></label>
                 </div>
+                <div class="form-grid two">
+                    <label>Recipient name<input name="recipient" required pattern="[A-Za-z\s]{3,50}" minlength="3" maxlength="50" value="<?= h($user['name']) ?>" autocomplete="name"></label>
+                    <label>Phone number<input name="phone" required pattern="[6-9][0-9]{9}" maxlength="10" value="<?= h($phoneDigits) ?>" inputmode="tel" autocomplete="tel"></label>
+                </div>
+                <div class="pickup-details" data-pickup-details hidden><strong>Store pickup location</strong><p><?= h(shop_settings()['pickup_address']) ?></p><small>We’ll notify you when the order is ready to collect.</small></div>
             </section>
             <section class="checkout-block">
                 <div class="form-block-heading"><span class="form-step">02</span><div><h2>How would you like to pay?</h2><p>Online payments are confirmed by the payment provider.</p></div></div>
@@ -434,7 +439,7 @@ function render_checkout_page(array $user): void
             <?php endforeach; ?>
             <div class="summary-divider"></div>
             <div class="summary-row"><span>Subtotal</span><strong><?= money((float) $cart['subtotal']) ?></strong></div>
-            <div class="summary-row"><span>Delivery</span><strong><span data-summary-shipping><?= $quote['shipping'] === 0.0 ? 'Free' : money($quote['shipping']) ?></span></strong></div>
+            <div class="summary-row"><span data-summary-shipping-label>Delivery</span><strong><span data-summary-shipping><?= $quote['shipping'] === 0.0 ? 'Free' : money($quote['shipping']) ?></span></strong></div>
             <div class="summary-row"><span>GST (estimated)</span><strong><span data-summary-tax><?= money($quote['tax']) ?></span></strong></div>
             <div class="summary-row" data-discount-row hidden><span>GALAXY10 discount</span><strong data-summary-discount></strong></div>
             <div class="summary-total"><span>Total</span><strong data-summary-total><?= money($quote['grand_total']) ?></strong></div>
@@ -454,7 +459,7 @@ function render_login_page(): void
                 <p class="eyebrow">WELCOME BACK, PLAYER</p>
                 <h1>Your next move<br>starts <em>here.</em></h1>
                 <p>Sign in to see your orders, invoices, delivery updates, and the gear waiting in your locker.</p>
-                <div class="auth-orbit"><span class="auth-ball">⚽</span><i></i><b>✦</b><em>🏸</em></div>
+                <div class="auth-orbit"><span class="auth-ball">⚽</span><i></i><em>🏸</em></div>
                 <div class="auth-quote">“The kit is just the start.”<span>— TEAM GALAXY</span></div>
             </div>
         </div>
@@ -489,7 +494,7 @@ function render_register_page(): void
                 <h1>Make room for<br><em>more play.</em></h1>
                 <p>A customer account gives you fast checkout, clean invoices, and a front-row seat to every delivery update.</p>
                 <div class="join-benefits"><span>✓ Order history &amp; printable invoices</span><span>✓ Delivery tracking from dispatch to doorstep</span><span>✓ Restock and offer notifications</span></div>
-                <div class="auth-orbit join-orbit"><span class="auth-ball">🏀</span><i></i><b>✦</b><em>🏋️</em></div>
+                <div class="auth-orbit join-orbit"><span class="auth-ball">🏀</span><i></i><em>🏋️</em></div>
             </div>
         </div>
         <div class="auth-panel">
@@ -531,16 +536,17 @@ function render_account_page(array $user): void
             <a class="account-side-link active" href="#my-orders">⌑ <span>My orders</span><b><?= count($orders) ?></b></a>
             <a class="account-side-link" href="#order-updates">◌ <span>Order updates</span><b><?= count($notifications) ?></b></a>
             <a class="account-side-link" href="#profile">◒ <span>Profile details</span></a>
-            <div class="account-help"><span>✦</span><p><strong>Need a hand?</strong><br>Our delivery timeline is always attached to your order.</p></div>
+            <div class="account-help"><span>?</span><p><strong>Need a hand?</strong><br>Our delivery timeline is always attached to your order.</p></div>
         </aside>
         <div class="account-content">
             <section id="my-orders">
                 <?php render_section_heading('YOUR ORDER HISTORY', 'Your equipment, in motion.', 'Open an order for its invoice and the full delivery trail.'); ?>
                 <?php if ($orders): ?>
                     <div class="order-card-list">
-                        <?php foreach ($orders as $order): ?>
+                        <?php foreach ($orders as $order): $pickup = ($order['fulfillment_type'] ?? 'delivery') === 'store_pickup'; ?>
                             <article class="customer-order-card">
                                 <div class="order-card-top"><div><span class="order-number"><?= h($order['number']) ?></span><small>Placed <?= h(format_date($order['created_at'], 'd M Y')) ?></small></div><span class="status-pill <?= h(status_tone($order['status'])) ?>"><?= h(status_label($order['status'])) ?></span></div>
+                                <?php if ($pickup): ?><p class="quiet-copy">Collect from Store · <?= h($order['address']['line1']) ?> · <?= h($order['pickup_status'] ?? 'Ready for Pickup') ?></p><?php endif; ?>
                                 <div class="order-product-previews"><?php foreach (array_slice($order['lines'], 0, 4) as $line): ?><span><?= product_visual($line) ?></span><?php endforeach; ?><p><?= count($order['lines']) ?> item<?= count($order['lines']) === 1 ? '' : 's' ?> · <?= money((float) $order['grand_total']) ?></p></div>
                                 <div class="order-card-footer"><span class="tracking-copy">Tracking <b><?= h($order['tracking_code']) ?></b></span><div><a class="text-button" href="<?= h(url('invoice', ['id' => $order['id']])) ?>">View invoice</a><a class="button button-small button-dark" href="<?= h(url('invoice', ['id' => $order['id'], 'track' => 1])) ?>">Track order <span>→</span></a><?php $deliveredAt = $order['delivered_at'] ?? null; $eligibleReturn = $order['status'] === 'delivered' && $deliveredAt && time() - strtotime($deliveredAt) <= 7*86400 && time() >= strtotime($deliveredAt) && ($order['return_status'] ?? 'None') === 'None'; if ($eligibleReturn): ?><form method="post" style="display:inline"><?= csrf_field() ?><input type="hidden" name="action" value="request_return"><input type="hidden" name="order_id" value="<?= (int) $order['id'] ?>"><button class="button button-small button-ghost" type="submit">Request return</button></form><?php elseif (($order['return_status'] ?? 'None') !== 'None'): ?><span class="status-pill"><?= h($order['return_status']) ?></span><?php endif; ?></div></div>
                             </article>
@@ -554,7 +560,7 @@ function render_account_page(array $user): void
                 <?php render_section_heading('YOUR FEED', 'Fresh from the Galaxy.', 'Product, order, and delivery messages meant for you.'); ?>
                 <div class="notification-list">
                     <?php foreach ($notifications as $notification): ?>
-                        <article class="notification-item"><span class="notification-icon notification-<?= h($notification['type']) ?>"><?= $notification['type'] === 'order' ? '⌑' : ($notification['type'] === 'delivery' ? '↗' : '✦') ?></span><div><strong><?= h($notification['title']) ?></strong><p><?= h($notification['body']) ?></p></div><time><?= h(format_date($notification['created_at'], 'd M')) ?></time></article>
+                        <article class="notification-item"><span class="notification-icon notification-<?= h($notification['type']) ?>"><?= $notification['type'] === 'order' ? '⌑' : ($notification['type'] === 'delivery' ? '↗' : '•') ?></span><div><strong><?= h($notification['title']) ?></strong><p><?= h($notification['body']) ?></p></div><time><?= h(format_date($notification['created_at'], 'd M')) ?></time></article>
                     <?php endforeach; ?>
                 </div>
             </section>
@@ -569,6 +575,7 @@ function render_account_page(array $user): void
 
 function render_invoice_page(array $order, bool $track = false): void
 {
+    $pickup = ($order['fulfillment_type'] ?? 'delivery') === 'store_pickup';
     if ($order['payment_method'] === 'razorpay' && $order['payment_status'] === 'pending'
         && $order['status'] !== 'cancelled' && (int) $order['user_id'] === (int) (current_user()['id'] ?? 0)) {
         echo '<section class="content-section"><h2>Online payment pending</h2><p>Complete payment, then check its status here. Your order ships after verification.</p>';
@@ -584,10 +591,10 @@ function render_invoice_page(array $order, bool $track = false): void
         <div class="invoice-layout content-section">
             <article class="invoice-card">
                 <div class="invoice-brand"><a class="brand" href="<?= h(url('home')) ?>"><?= brand_markup() ?></a><div><span>ORDER RECEIPT</span><strong><?= h($order['number']) ?></strong></div></div>
-                <div class="invoice-meta"><div><span>Issued to</span><strong><?= h($order['address']['recipient']) ?></strong><p><?= h($order['address']['line1']) ?><br><?= h($order['address']['city']) ?> · <?= h($order['address']['postal_code']) ?><br><?= h($order['address']['phone']) ?></p></div><div><span>Order details</span><strong><?= h(format_date($order['created_at'], 'd M Y')) ?></strong><p>Tracking: <?= h($order['tracking_code']) ?><br>Payment: <?= h(strtoupper($order['payment_method'])) ?><br><b class="invoice-payment <?= h(status_tone($order['payment_status'])) ?>"><?= h(status_label($order['payment_status'])) ?></b></p></div></div>
+                <div class="invoice-meta"><div><span><?= $pickup ? 'Store pickup for' : 'Issued to' ?></span><strong><?= h($order['address']['recipient']) ?></strong><p><?= $pickup ? 'Pickup address: ' : '' ?><?= h($order['address']['line1']) ?><?php if (!$pickup): ?><br><?= h($order['address']['city']) ?> · <?= h($order['address']['postal_code']) ?><?php endif; ?><br><?= h($order['address']['phone']) ?><?php if ($pickup): ?><br>Pickup status: <?= h($order['pickup_status'] ?? 'Ready for Pickup') ?><?php endif; ?></p></div><div><span>Order details</span><strong><?= h(format_date($order['created_at'], 'd M Y')) ?></strong><p>Tracking: <?= h($order['tracking_code']) ?><br>Payment: <?= h(strtoupper($order['payment_method'])) ?><br><b class="invoice-payment <?= h(status_tone($order['payment_status'])) ?>"><?= h(status_label($order['payment_status'])) ?></b></p></div></div>
                 <div class="invoice-lines"><div class="invoice-line-head"><span>ITEM</span><span>QTY</span><span>TOTAL</span></div><?php foreach ($order['lines'] as $line): ?><div class="invoice-line"><span><b class="invoice-item-visual"><?= product_visual($line) ?></b><span><strong><?= h($line['name']) ?></strong><small><?= h($line['sku']) ?> · <?= money((float) $line['unit_price']) ?></small></span></span><span>×<?= (int) $line['quantity'] ?></span><strong><?= money((float) $line['line_total']) ?></strong></div><?php endforeach; ?></div>
-                <div class="invoice-totals"><div><span>Subtotal</span><strong><?= money((float) $order['subtotal']) ?></strong></div><?php if ($order['discount'] > 0): ?><div class="invoice-discount"><span><?= h($order['discount_name']) ?></span><strong>−<?= money((float) $order['discount']) ?></strong></div><?php endif; ?><div><span>GST (<?= h((string) $order['tax_rate']) ?>%)</span><strong><?= money((float) $order['tax']) ?></strong></div><div><span>Delivery</span><strong><?= (float) $order['shipping'] === 0.0 ? 'Free' : money((float) $order['shipping']) ?></strong></div><div class="invoice-grand"><span>Grand total</span><strong><?= money((float) $order['grand_total']) ?></strong></div></div>
-                <div class="invoice-footer"><span>Thank you for playing with us. ✦</span><span>Tax invoice · Demo project record</span></div>
+                <div class="invoice-totals"><div><span>Subtotal</span><strong><?= money((float) $order['subtotal']) ?></strong></div><?php if ($order['discount'] > 0): ?><div class="invoice-discount"><span><?= h($order['discount_name']) ?></span><strong>−<?= money((float) $order['discount']) ?></strong></div><?php endif; ?><div><span>GST (<?= h((string) $order['tax_rate']) ?>%)</span><strong><?= money((float) $order['tax']) ?></strong></div><div><span><?= $pickup ? 'Store pickup' : 'Delivery' ?></span><strong><?= (float) $order['shipping'] === 0.0 ? 'Free' : money((float) $order['shipping']) ?></strong></div><div class="invoice-grand"><span>Grand total</span><strong><?= money((float) $order['grand_total']) ?></strong></div></div>
+                <div class="invoice-footer"><span>Thank you for playing with us.</span><span>Tax invoice · Demo project record</span></div>
             </article>
             <aside class="tracking-panel">
                 <p class="eyebrow"><?= $track ? 'LIVE DELIVERY VIEW' : 'ORDER STATUS' ?></p>
@@ -638,7 +645,7 @@ function render_admin_page(array $user): void
                 <a class="<?= $tab === 'finance' ? 'active' : '' ?>" href="<?= h(url('admin', ['tab' => 'finance'])) ?>"><span>◒</span> Finance</a>
                 <a class="<?= $tab === 'settings' ? 'active' : '' ?>" href="<?= h(url('admin', ['tab' => 'settings'])) ?>"><span>⚙</span> Store settings</a>
             </nav>
-            <div class="workspace-nav-help"><span>✦</span><p><strong>Daily summary ready</strong><br><?= count($stats['low_stock']) ?> item<?= count($stats['low_stock']) === 1 ? '' : 's' ?> need inventory attention.</p></div>
+            <div class="workspace-nav-help"><span>!</span><p><strong>Daily summary ready</strong><br><?= count($stats['low_stock']) ?> item<?= count($stats['low_stock']) === 1 ? '' : 's' ?> need inventory attention.</p></div>
             <a class="workspace-store-link" href="<?= h(url('home')) ?>">← Back to storefront</a>
         </aside>
         <div class="workspace-content">

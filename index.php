@@ -138,15 +138,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             case 'checkout':
                 $user = require_shopper();
-                foreach (['recipient', 'phone', 'address', 'city', 'postal_code'] as $field) {
+                $fulfillmentType = ($_POST['fulfillment_type'] ?? 'delivery') === 'store_pickup' ? 'store_pickup' : 'delivery';
+                $requiredFields = $fulfillmentType === 'store_pickup' ? ['recipient', 'phone'] : ['recipient', 'phone', 'address', 'city', 'postal_code'];
+                foreach ($requiredFields as $field) {
                     if (trim((string) ($_POST[$field] ?? '')) === '') {
                         throw new RuntimeException('Please complete the delivery details before placing your order.');
                     }
                 }
-                if (!preg_match('/^[1-9][0-9]{5}$/', (string) $_POST['postal_code'])) {
+                if ($fulfillmentType === 'delivery' && !preg_match('/^[1-9][0-9]{5}$/', (string) $_POST['postal_code'])) {
                     throw new RuntimeException('Please enter a valid 6-digit PIN code.');
                 }
-                $order = store()->createOrder($user, cart(), $_POST);
+                $order = store()->createOrder($user, cart(), array_replace($_POST, ['fulfillment_type' => $fulfillmentType]));
                 set_cart([]);
                 $_SESSION['last_order_id'] = $order['id'];
                 flash('success', 'Order ' . $order['number'] . ' is confirmed. Your receipt is ready.');
@@ -256,6 +258,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 flash('success', 'Return status updated.');
                 redirect('admin', ['tab' => 'orders']);
 
+            case 'mark_pickup_collected':
+                $actor = require_role('admin');
+                store()->markPickupCollected((int) ($_POST['order_id'] ?? 0), $actor);
+                flash('success', 'Order marked as collected from the store.');
+                redirect('admin', ['tab' => 'orders']);
+
             case 'update_admin_profile':
                 $actor = require_role('admin');
                 $updated = store()->updateAdminProfile($_POST, $actor);
@@ -361,7 +369,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             flash('error', $exception->getMessage());
         }
-        post_return_page(match ($action) { 'login' => 'login', 'register' => 'register', 'update_customer_profile' => 'profile', 'change_customer_password' => 'profile', 'update_delivery_partner' => 'admin', 'set_demo_access' => 'admin', 'save_branding' => 'admin', 'reset_branding' => 'admin', 'create_delivery_partner' => 'admin', 'add_income' => 'admin', 'update_profile_photo' => 'profile', 'request_return' => 'account', default => 'home' });
+        post_return_page(match ($action) { 'login' => 'login', 'register' => 'register', 'checkout' => 'checkout', 'update_customer_profile' => 'profile', 'change_customer_password' => 'profile', 'update_delivery_partner' => 'admin', 'set_demo_access' => 'admin', 'save_branding' => 'admin', 'reset_branding' => 'admin', 'create_delivery_partner' => 'admin', 'add_income' => 'admin', 'update_profile_photo' => 'profile', 'request_return' => 'account', 'save_serviceable_pincode' => 'admin', 'toggle_serviceable_pincode' => 'admin', 'remove_serviceable_pincode' => 'admin', 'delete_category' => 'admin', 'update_return_status' => 'admin', 'mark_pickup_collected' => 'admin', default => 'home' });
     }
 }
 

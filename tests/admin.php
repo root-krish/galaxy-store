@@ -49,6 +49,10 @@ try {
     $gear = array_replace($repository->product(1), ['id' => 0, 'sku' => 'SWIM-001', 'name' => 'Swimming goggles', 'category_id' => $category['id'], 'visual' => '🏊', 'image_path' => $image, 'stock' => 10]);
     $product = $repository->saveProduct($gear);
     verify($repository->products(null, $category['id'])[0]['id'] === $product['id'] && $product['visual'] === '🏊', 'New gear uses newly created category and custom icon');
+    denied(fn() => $repository->deleteCategory($category['id'], $admin), 'Category deletion is blocked while products reference it');
+    $emptyCategory = $repository->saveCategory(['name' => 'Archive', 'icon' => '⚽', 'color' => 'lime'], $admin);
+    $repository->deleteCategory($emptyCategory['id'], $admin);
+    verify($repository->category($emptyCategory['id']) === null, 'Unreferenced category can be deleted');
 
     foreach ([$customer, $courier] as $actor) denied(fn() => $repository->manageDeliveryPartner(3, 'block', 'Missed deliveries', $actor), 'Partner access controls are admin only');
     foreach (['', '  ', 'bad', str_repeat('a', 501)] as $reason) denied(fn() => $repository->manageDeliveryPartner(3, 'block', $reason, $admin), 'Account changes require a proper reason');

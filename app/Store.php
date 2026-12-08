@@ -80,6 +80,37 @@ final class Store
         });
     }
 
+    public function markPickupCollected(int $orderId, array $actor): array
+    {
+        return $this->write(function (array &$data) use ($orderId, $actor): array {
+            $this->requireAdmin($data, $actor);
+            $index = $this->findIndex($data['orders'], $orderId);
+            if ($index === null) throw new RuntimeException('Order not found.');
+            $order =& $data['orders'][$index];
+            if (($order['fulfillment_type'] ?? 'delivery') !== 'store_pickup'
+                || ($order['pickup_status'] ?? 'Not Applicable') !== 'Ready for Pickup'
+                || in_array($order['status'], ['delivered', 'cancelled'], true)) {
+                throw new RuntimeException('This order is not waiting for store pickup.');
+            }
+            if ($order['payment_method'] === 'razorpay' && $order['payment_status'] !== 'paid') {
+                throw new RuntimeException('Verify online payment before handing over the order.');
+            }
+            $order['pickup_status'] = 'Collected';
+            $order['status'] = 'delivered';
+            $order['delivered_at'] = date('Y-m-d H:i:s');
+            $order['updated_at'] = $order['delivered_at'];
+            $order['delivery_events'][] = [
+                'status' => 'delivered',
+                'note' => 'Order collected from the store.',
+                'at' => $order['updated_at'],
+                'actor' => $actor['name'],
+            ];
+            if ($order['payment_method'] === 'cod') $order['payment_status'] = 'paid';
+            $this->notify($data, (int) $order['user_id'], 'order', 'Order ' . $order['number'] . ' collected', 'Your order has been collected from the store.');
+            return $order;
+        });
+    }
+
     public function isDemoAccount(array $user): bool
     {
         return !empty($user['is_demo']) || (int) $user['id'] <= 3;
@@ -326,14 +357,17 @@ final class Store
         });
     }
 
-    public function quote(array $cart, string $coupon = ''): array
+    public function quote(array $cart, string $coupon = '', string $fulfillmentType = 'delivery'): array
     {
         $data = $this->read();
-        return $this->calculateTotals($data, $this->buildCart($data, $cart)['subtotal'], $coupon);
+        return $this->calculateTotals($data, $this->buildCart($data, $cart)['subtotal'], $coupon, $fulfillmentType);
     }
 
-    private function calculateTotals(array $data, float $subtotal, string $coupon): array
+    private function calculateTotals(array $data, float $subtotal, string $coupon, string $fulfillmentType = 'delivery'): array
     {
+        if (!in_array($fulfillmentType, ['delivery', 'store_pickup'], true)) {
+            throw new RuntimeException('Choose home delivery or collect from store.');
+        }
         $coupon = mb_strtoupper(trim($coupon));
         if ($coupon !== '' && $coupon !== 'GALAXY10') {
             throw new RuntimeException('That offer code is not available. Try GALAXY10.');
@@ -342,12 +376,14 @@ final class Store
         $taxable = max(0, $subtotal - $discount);
         $taxRate = (float) $data['settings']['tax_rate'];
         $tax = round($taxable * $taxRate / 100, 2);
-        $shipping = $subtotal === 0.0 || $taxable >= (float) $data['settings']['free_shipping_at'] ? 0.0 : (float) $data['settings']['shipping_fee'];
+        $shipping = $fulfillmentType === 'store_pickup' || $subtotal === 0.0
+            || $taxable >= (float) $data['settings']['free_shipping_at'] ? 0.0 : (float) $data['settings']['shipping_fee'];
         return ['subtotal' => $subtotal, 'discount' => $discount, 'tax_rate' => $taxRate,
             'tax' => $tax, 'shipping' => $shipping, 'grand_total' => round($taxable + $tax + $shipping, 2),
             'discount_name' => $discount > 0 ? 'GALAXY10 (10% off)' : null,
             'shipping_fee' => (float) $data['settings']['shipping_fee'],
-            'free_shipping_at' => (float) $data['settings']['free_shipping_at']];
+            'free_shipping_at' => (float) $data['settings']['free_shipping_at'],
+            'fulfillment_type' => $fulfillmentType];
     }
 
     public function cartDetails(array $cart): array
@@ -366,6 +402,7 @@ final class Store
             $recipient = trim((string) ($checkout['recipient'] ?? ''));
             $phone = preg_replace('/[^0-9]/', '', (string) ($checkout['phone'] ?? '')) ?? '';
             if (str_starts_with($phone, '91') && strlen($phone) === 12) $phone = substr($phone, 2);
+            $fulfillmentType = ($checkout['fulfillment_type'] ?? 'delivery') === 'store_pickup' ? 'store_pickup' : 'delivery';
             $postalCode = trim((string) ($checkout['postal_code'] ?? ''));
             if (preg_match('/^[a-zA-Z\s]{3,50}$/D', $recipient) !== 1) {
                 throw new RuntimeException('Enter an alphabetic recipient name between 3 and 50 characters.');
@@ -373,12 +410,14 @@ final class Store
             if (preg_match('/^[6-9][0-9]{9}$/D', $phone) !== 1) {
                 throw new RuntimeException('Enter a valid 10-digit Indian mobile number.');
             }
-            if (preg_match('/^[1-9][0-9]{5}$/D', $postalCode) !== 1) {
-                throw new RuntimeException('Enter a valid 6-digit PIN code.');
-            }
-            $serviceable = array_filter($data['serviceable_pincodes'] ?? [], static fn(array $entry): bool => $entry['status'] === 'active');
-            if (!in_array($postalCode, array_column($serviceable, 'pincode'), true)) {
-                throw new RuntimeException('Delivery is not available for PIN code ' . $postalCode . '.');
+            if ($fulfillmentType === 'delivery') {
+                if (preg_match('/^[1-9][0-9]{5}$/D', $postalCode) !== 1) {
+                    throw new RuntimeException('Enter a valid 6-digit PIN code.');
+                }
+                $serviceable = array_filter($data['serviceable_pincodes'] ?? [], static fn(array $entry): bool => $entry['status'] === 'active');
+                if (!in_array($postalCode, array_column($serviceable, 'pincode'), true)) {
+                    throw new RuntimeException('Delivery is not available for PIN code ' . $postalCode . '. Choose Collect from Store instead.');
+                }
             }
             $cartData = $this->buildCart($data, $cart);
             if (count($cartData['items']) !== count($cart)) {
@@ -394,7 +433,7 @@ final class Store
                 }
             }
 
-            $totals = $this->calculateTotals($data, $cartData['subtotal'], (string) ($checkout['coupon'] ?? ''));
+            $totals = $this->calculateTotals($data, $cartData['subtotal'], (string) ($checkout['coupon'] ?? ''), $fulfillmentType);
             ['discount' => $discount, 'discount_name' => $discountName, 'tax_rate' => $taxRate,
                 'tax' => $tax, 'shipping' => $shipping, 'grand_total' => $grandTotal] = $totals;
             $orderId = $this->nextId($data['orders']);
@@ -437,9 +476,11 @@ final class Store
             $address = [
                 'recipient' => trim((string) $checkout['recipient']),
                 'phone' => trim((string) $checkout['phone']),
-                'line1' => trim((string) $checkout['address']),
-                'city' => trim((string) $checkout['city']),
-                'postal_code' => trim((string) $checkout['postal_code']),
+                'line1' => $fulfillmentType === 'store_pickup'
+                    ? (string) ($data['settings']['pickup_address'] ?? 'Sports Galaxy Store, Kolkata')
+                    : trim((string) ($checkout['address'] ?? '')),
+                'city' => $fulfillmentType === 'store_pickup' ? '' : trim((string) ($checkout['city'] ?? '')),
+                'postal_code' => $fulfillmentType === 'store_pickup' ? '' : $postalCode,
             ];
             $paymentMethod = in_array($checkout['payment_method'] ?? 'cod', ['cod', 'upi', 'card', 'razorpay'], true) ? ($checkout['payment_method'] ?? 'cod') : 'cod';
             if (in_array($paymentMethod, ['upi', 'card'], true) && ($data['settings']['demo_access'] ?? '1') !== '1') throw new RuntimeException('Demo payments are disabled.');
@@ -468,6 +509,8 @@ final class Store
                 'cancellation_reason' => null,
                 'delivered_at' => null,
                 'return_status' => 'None',
+                'fulfillment_type' => $fulfillmentType,
+                'pickup_status' => $fulfillmentType === 'store_pickup' ? 'Ready for Pickup' : 'Not Applicable',
                 'delivery_partner_id' => null,
                 'delivery_events' => [[
                     'status' => 'placed',
@@ -529,6 +572,9 @@ final class Store
                 throw new RuntimeException('The order or delivery partner could not be found.');
             }
             $order =& $data['orders'][$orderIndex];
+            if (($order['fulfillment_type'] ?? 'delivery') !== 'delivery') {
+                throw new RuntimeException('Store pickup orders cannot be assigned to a delivery partner.');
+            }
             if ($order['payment_method'] === 'razorpay' && $order['payment_status'] !== 'paid') throw new RuntimeException('Verify online payment before fulfillment.');
             if (!in_array($order['status'], ['placed', 'confirmed', 'packed', 'assigned'], true)) {
                 throw new RuntimeException('Only open orders awaiting dispatch can be assigned.');
@@ -575,6 +621,9 @@ final class Store
             }
             if ($order['status'] === 'delivered' || $order['status'] === 'cancelled') {
                 throw new RuntimeException('This order is already closed.');
+            }
+            if (($order['fulfillment_type'] ?? 'delivery') === 'store_pickup' && $status === 'delivered') {
+                throw new RuntimeException('Mark this order as collected from the store instead.');
             }
             if ($status !== 'cancelled' && $order['payment_method'] === 'razorpay' && $order['payment_status'] !== 'paid') throw new RuntimeException('Verify online payment before fulfillment.');
             $transitions = [
@@ -996,9 +1045,41 @@ final class Store
             }
             $data = $raw === '' ? $this->seed() : json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
             $migrated = false;
+            if (!isset($data['serviceable_pincodes'])) {
+                $now = date('Y-m-d H:i:s');
+                $data['serviceable_pincodes'] = [
+                    ['id' => 1, 'pincode' => '700001', 'status' => 'active', 'created_at' => $now, 'updated_at' => $now],
+                    ['id' => 2, 'pincode' => '700029', 'status' => 'active', 'created_at' => $now, 'updated_at' => $now],
+                ];
+                $migrated = true;
+            }
             foreach ($data['orders'] as &$order) {
                 if (!isset($order['delivery_code'])) {
                     $order['delivery_code'] = (string) random_int(100000, 999999);
+                    $migrated = true;
+                }
+                if (!array_key_exists('delivered_at', $order)) {
+                    $order['delivered_at'] = null;
+                    if ($order['status'] === 'delivered') {
+                        foreach (array_reverse($order['delivery_events'] ?? []) as $event) {
+                            if (($event['status'] ?? '') === 'delivered') {
+                                $order['delivered_at'] = $event['at'] ?? null;
+                                break;
+                            }
+                        }
+                    }
+                    $migrated = true;
+                }
+                if (!isset($order['return_status'])) {
+                    $order['return_status'] = 'None';
+                    $migrated = true;
+                }
+                if (!isset($order['fulfillment_type'])) {
+                    $order['fulfillment_type'] = 'delivery';
+                    $migrated = true;
+                }
+                if (!isset($order['pickup_status'])) {
+                    $order['pickup_status'] = 'Not Applicable';
                     $migrated = true;
                 }
             }

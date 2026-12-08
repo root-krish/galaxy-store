@@ -105,7 +105,9 @@ trait AdminOperations
             if (!in_array($color, ['lime', 'violet', 'orange', 'blue', 'pink'], true)) throw new RuntimeException('Choose a category tile colour.');
             $image = array_key_exists('image_path', $attributes) ? $attributes['image_path'] : ($existing['image_path'] ?? null);
             if ($image !== null && (!is_string($image) || !ImageUploads::isValidName($image))) throw new RuntimeException('Choose a valid category photo.');
-            $category = ['id' => $id ?: $this->nextId($data['categories']), 'name' => $name, 'icon' => $this->validatedIcon($attributes['icon'] ?? '✦'), 'color' => $color, 'image_path' => $image];
+            $icon = $this->validatedIcon($attributes['icon'] ?? '⚽');
+            if (in_array($icon, ['✦', '★', '☆'], true)) throw new RuntimeException('Choose a sport icon instead of a decorative star.');
+            $category = ['id' => $id ?: $this->nextId($data['categories']), 'name' => $name, 'icon' => $icon, 'color' => $color, 'image_path' => $image];
             if ($id) $data['categories'][$this->findIndex($data['categories'], $id)] = $category;
             else $data['categories'][] = $category;
             return $category;
@@ -153,7 +155,9 @@ trait AdminOperations
                 if ($entry['pincode'] === $pincode) {
                     $entry['status'] = $status;
                     $entry['updated_at'] = date('Y-m-d H:i:s');
-                    return $entry;
+                    $updatedEntry = $entry;
+                    unset($entry);
+                    return $updatedEntry;
                 }
             }
             unset($entry);
@@ -167,13 +171,17 @@ trait AdminOperations
     {
         return $this->write(function (array &$data) use ($pincode, $actor): array {
             $this->requireAdmin($data, $actor);
-            foreach ($data['serviceable_pincodes'] ?? [] as &$entry) {
+            $data['serviceable_pincodes'] ??= [];
+            foreach ($data['serviceable_pincodes'] as &$entry) {
                 if ($entry['pincode'] === $pincode) {
                     $entry['status'] = $entry['status'] === 'active' ? 'inactive' : 'active';
                     $entry['updated_at'] = date('Y-m-d H:i:s');
-                    return $entry;
+                    $updatedEntry = $entry;
+                    unset($entry);
+                    return $updatedEntry;
                 }
             }
+            unset($entry);
             throw new RuntimeException('PIN code not found.');
         });
     }

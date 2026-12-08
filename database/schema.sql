@@ -129,6 +129,8 @@ CREATE TABLE IF NOT EXISTS orders (
   delivery_partner_id BIGINT UNSIGNED NULL,
   delivered_at DATETIME NULL,
   return_status ENUM('None', 'Requested', 'Approved', 'Rejected') NOT NULL DEFAULT 'None',
+  fulfillment_type ENUM('delivery', 'store_pickup') NOT NULL DEFAULT 'delivery',
+  pickup_status VARCHAR(30) NOT NULL DEFAULT 'Not Applicable',
   placed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_orders_user FOREIGN KEY (user_id) REFERENCES users(id),

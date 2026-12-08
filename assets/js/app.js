@@ -77,24 +77,38 @@
 
   const summary = document.querySelector('[data-checkout-summary]');
   const coupon = document.querySelector('[data-coupon]');
-  if (summary && coupon) {
+  const checkoutForm = document.querySelector('.checkout-form');
+  if (summary && coupon && checkoutForm) {
     const formatMoney = (value) => new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(value);
     const roundMoney = (value) => Math.round((value + Number.EPSILON) * 100) / 100;
-    coupon.addEventListener('input', () => {
+    const deliveryFields = checkoutForm.querySelector('[data-delivery-fields]');
+    const pickupDetails = checkoutForm.querySelector('[data-pickup-details]');
+    const updateCheckout = () => {
       const code = coupon.value.trim().toUpperCase();
       const valid = code === '' || code === 'GALAXY10';
       coupon.setCustomValidity(valid ? '' : 'Use GALAXY10 or leave the offer code empty.');
+      const pickup = checkoutForm.querySelector('[name="fulfillment_type"]:checked')?.value === 'store_pickup';
+      deliveryFields?.querySelectorAll('input').forEach((input) => {
+        input.disabled = pickup;
+        input.required = !pickup;
+      });
+      if (deliveryFields) deliveryFields.hidden = pickup;
+      if (pickupDetails) pickupDetails.hidden = !pickup;
       const subtotal = Number(summary.dataset.subtotal);
       const discount = code === 'GALAXY10' ? roundMoney(subtotal * 0.1) : 0;
       const taxable = subtotal - discount;
       const tax = roundMoney(taxable * Number(summary.dataset.taxRate) / 100);
-      const shipping = taxable >= Number(summary.dataset.freeShipping) ? 0 : Number(summary.dataset.shippingFee);
+      const shipping = pickup || taxable >= Number(summary.dataset.freeShipping) ? 0 : Number(summary.dataset.shippingFee);
       summary.querySelector('[data-summary-shipping]').textContent = shipping === 0 ? 'Free' : formatMoney(shipping);
+      summary.querySelector('[data-summary-shipping-label]').textContent = pickup ? 'Store pickup' : 'Delivery';
       summary.querySelector('[data-summary-tax]').textContent = formatMoney(tax);
       summary.querySelector('[data-summary-total]').textContent = formatMoney(roundMoney(taxable + tax + shipping));
       summary.querySelector('[data-discount-row]').hidden = discount === 0;
       summary.querySelector('[data-summary-discount]').textContent = '−' + formatMoney(discount);
-    });
+    };
+    coupon.addEventListener('input', updateCheckout);
+    checkoutForm.querySelectorAll('[name="fulfillment_type"]').forEach((input) => input.addEventListener('change', updateCheckout));
+    updateCheckout();
   }
 
   document.querySelectorAll('[data-order-action-form]').forEach((form) => {

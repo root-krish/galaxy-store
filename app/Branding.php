@@ -13,6 +13,7 @@ final class Branding
         'hero_button_text' => 'Shop the collection',
         'footer_description' => 'Curated gear for the way you play. Built for every first serve, final sprint, and weekend win.',
         'support_email' => '', 'support_phone' => '',
+        'pickup_address' => 'Sports Galaxy Store, Kolkata',
         'demo_access' => '1', 'show_categories' => '1', 'show_featured' => '1', 'show_benefits' => '1', 'show_story' => '1', 'show_quote' => '1',
     ];
 
@@ -35,7 +36,7 @@ final class Branding
         if (self::contrast($result['text_color'], $result['background_color']) < 4.5 || self::contrast($result['text_color'], '#ffffff') < 4.5) {
             throw new RuntimeException('Choose a darker text colour and a lighter page background so text stays readable.');
         }
-        foreach (['announcement_text' => [0, 160], 'hero_title' => [2, 120], 'hero_description' => [2, 300], 'hero_button_text' => [2, 40], 'footer_description' => [0, 300], 'support_email' => [0, 190], 'support_phone' => [0, 30]] as $key => [$min, $max]) {
+        foreach (['announcement_text' => [0, 160], 'hero_title' => [2, 120], 'hero_description' => [2, 300], 'hero_button_text' => [2, 40], 'footer_description' => [0, 300], 'support_email' => [0, 190], 'support_phone' => [0, 30], 'pickup_address' => [3, 255]] as $key => [$min, $max]) {
             $value = trim((string) ($settings[$key] ?? self::DEFAULTS[$key]));
             if (mb_strlen($value) < $min || mb_strlen($value) > $max) throw new RuntimeException('Check the length of ' . str_replace('_', ' ', $key) . '.');
             $result[$key] = $value;
