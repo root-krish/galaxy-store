@@ -39,6 +39,21 @@ CREATE TABLE IF NOT EXISTS user_account_events (
   INDEX idx_account_events_user (user_id, created_at)
 ) ENGINE=InnoDB;
 
+-- Catalog history remains after a product or category is permanently removed.
+CREATE TABLE IF NOT EXISTS catalog_events (
+  id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  item_type ENUM('product', 'category') NOT NULL,
+  item_id BIGINT UNSIGNED NOT NULL,
+  item_name VARCHAR(180) NOT NULL,
+  action ENUM('hide', 'unhide', 'permanent_delete') NOT NULL,
+  reason VARCHAR(500) NOT NULL,
+  actor_id BIGINT UNSIGNED NOT NULL,
+  actor_name VARCHAR(120) NOT NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  CONSTRAINT fk_catalog_events_actor FOREIGN KEY (actor_id) REFERENCES users(id),
+  INDEX idx_catalog_events_item (item_type, item_id, created_at)
+) ENGINE=InnoDB;
+
 CREATE TABLE IF NOT EXISTS addresses (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
   user_id BIGINT UNSIGNED NOT NULL,
@@ -63,6 +78,8 @@ CREATE TABLE IF NOT EXISTS categories (
   image_path VARCHAR(255) NULL,
   color ENUM('lime', 'violet', 'orange', 'blue', 'pink') NOT NULL DEFAULT 'lime',
   is_active TINYINT(1) NOT NULL DEFAULT 1,
+  archived_at DATETIME NULL,
+  archive_reason VARCHAR(500) NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB;
 
@@ -82,6 +99,8 @@ CREATE TABLE IF NOT EXISTS products (
   expected_restock_date DATE NULL,
   is_featured TINYINT(1) NOT NULL DEFAULT 0,
   is_active TINYINT(1) NOT NULL DEFAULT 1,
+  archived_at DATETIME NULL,
+  archive_reason VARCHAR(500) NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_products_category FOREIGN KEY (category_id) REFERENCES categories(id),
@@ -129,6 +148,8 @@ CREATE TABLE IF NOT EXISTS orders (
   delivery_partner_id BIGINT UNSIGNED NULL,
   delivered_at DATETIME NULL,
   return_status ENUM('None', 'Requested', 'Approved', 'Rejected') NOT NULL DEFAULT 'None',
+  fulfillment_type ENUM('delivery', 'store_pickup') NOT NULL DEFAULT 'delivery',
+  pickup_status VARCHAR(30) NOT NULL DEFAULT 'Not Applicable',
   placed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   CONSTRAINT fk_orders_user FOREIGN KEY (user_id) REFERENCES users(id),
@@ -173,7 +194,7 @@ CREATE TABLE IF NOT EXISTS payments (
 
 CREATE TABLE IF NOT EXISTS inventory_movements (
   id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-  product_id BIGINT UNSIGNED NOT NULL,
+  product_id BIGINT UNSIGNED NULL,
   movement_type ENUM('receipt', 'sale', 'adjustment', 'return', 'cancellation') NOT NULL,
   quantity_delta INT NOT NULL,
   unit_cost DECIMAL(12,2) NULL,
@@ -182,7 +203,7 @@ CREATE TABLE IF NOT EXISTS inventory_movements (
   note VARCHAR(255) NULL,
   created_by BIGINT UNSIGNED NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_inventory_product FOREIGN KEY (product_id) REFERENCES products(id),
+  CONSTRAINT fk_inventory_product FOREIGN KEY (product_id) REFERENCES products(id) ON DELETE SET NULL,
   CONSTRAINT fk_inventory_actor FOREIGN KEY (created_by) REFERENCES users(id) ON DELETE SET NULL,
   INDEX idx_inventory_product_created (product_id, created_at)
 ) ENGINE=InnoDB;

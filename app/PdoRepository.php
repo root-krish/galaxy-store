@@ -4,7 +4,7 @@ declare(strict_types=1);
 /** Transactional entity repository. Immutable snapshots and extension fields remain JSON. */
 final class PdoRepository
 {
-    private const TABLES = ['users', 'categories', 'products', 'orders', 'expenses', 'incomes', 'inventory_movements', 'notifications', 'user_account_events', 'serviceable_pincodes'];
+    private const TABLES = ['users', 'categories', 'products', 'orders', 'expenses', 'incomes', 'inventory_movements', 'notifications', 'user_account_events', 'serviceable_pincodes', 'catalog_events'];
     private PDO $db;
     public function __construct()
     {
@@ -13,6 +13,22 @@ final class PdoRepository
     public function migrate(): void
     {
         $this->db->exec(file_get_contents(__DIR__ . '/../database/runtime.sql'));
+        $relation = $this->db->query("SELECT c.IS_NULLABLE, k.CONSTRAINT_NAME, r.DELETE_RULE
+            FROM INFORMATION_SCHEMA.COLUMNS c
+            LEFT JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE k
+                ON k.TABLE_SCHEMA = c.TABLE_SCHEMA AND k.TABLE_NAME = c.TABLE_NAME
+                AND k.COLUMN_NAME = c.COLUMN_NAME AND k.REFERENCED_TABLE_NAME = 'sg_products'
+            LEFT JOIN INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS r
+                ON r.CONSTRAINT_SCHEMA = k.CONSTRAINT_SCHEMA AND r.CONSTRAINT_NAME = k.CONSTRAINT_NAME
+                AND r.TABLE_NAME = k.TABLE_NAME
+            WHERE c.TABLE_SCHEMA = DATABASE() AND c.TABLE_NAME = 'sg_order_items' AND c.COLUMN_NAME = 'product_id'")->fetch(PDO::FETCH_ASSOC);
+        if ($relation && $relation['IS_NULLABLE'] === 'YES' && $relation['DELETE_RULE'] === 'SET NULL') return;
+        if (!empty($relation['CONSTRAINT_NAME'])) {
+            $constraint = str_replace('`', '``', $relation['CONSTRAINT_NAME']);
+            $this->db->exec("ALTER TABLE sg_order_items DROP FOREIGN KEY `$constraint`");
+        }
+        $this->db->exec('ALTER TABLE sg_order_items MODIFY product_id BIGINT UNSIGNED NULL');
+        $this->db->exec('ALTER TABLE sg_order_items ADD CONSTRAINT fk_sg_order_items_product FOREIGN KEY (product_id) REFERENCES sg_products(id) ON DELETE SET NULL');
     }
     public function access(bool $write, callable $callback): mixed
     {
@@ -56,6 +72,19 @@ final class PdoRepository
                     $item = $this->db->prepare('INSERT INTO sg_order_items (order_id,position,product_id,quantity,unit_price,document) VALUES (?,?,?,?,?,?)');
                     foreach ($row['lines'] as $index => $line) $item->execute([$row['id'], $index, $line['product_id'], $line['quantity'], $line['unit_price'], json_encode($line, JSON_THROW_ON_ERROR)]);
                 }
+            }
+        }
+        $currentOrderIds = array_column($data['orders'] ?? [], 'id');
+        $removeOrderItems = $this->db->prepare('DELETE FROM sg_order_items WHERE order_id=?');
+        foreach ($before['orders'] ?? [] as $order) {
+            if (!in_array($order['id'], $currentOrderIds, true)) $removeOrderItems->execute([$order['id']]);
+        }
+        $removeEntity = [];
+        foreach (array_reverse(self::TABLES) as $table) {
+            $currentIds = array_column($data[$table] ?? [], 'id');
+            $removeEntity[$table] ??= $this->db->prepare("DELETE FROM sg_$table WHERE id=?");
+            foreach ($before[$table] ?? [] as $row) {
+                if (!in_array($row['id'], $currentIds, true)) $removeEntity[$table]->execute([$row['id']]);
             }
         }
     }
