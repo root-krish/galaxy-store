@@ -36,6 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
     $action = (string) ($_POST['action'] ?? '');
     $uploadedImage = null;
+    $heroOrbitUploads = [];
 
     try {
         switch ($action) {
@@ -388,14 +389,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } elseif (isset($_POST['default_photo'])) {
                     $attributes['shop_logo'] = null;
                 }
+                foreach (Branding::HERO_IMAGES as $image) {
+                    if (isset($_POST[$image['reset']])) {
+                        $attributes[$image['setting']] = null;
+                        continue;
+                    }
+                    $heroImage = image_uploads()->receive($image['upload']);
+                    if ($heroImage !== null) {
+                        $attributes[$image['setting']] = $heroImage;
+                        $heroOrbitUploads[] = $heroImage;
+                    }
+                }
                 store()->saveBranding($attributes, $actor);
-                flash('success', 'Shop name, logo, and colours saved.');
+                flash('success', 'Shop and homepage settings saved.');
                 redirect('admin', ['tab' => 'settings']);
 
             case 'reset_branding':
                 $actor = require_role('admin');
                 store()->resetBranding($actor);
-                flash('success', 'Default shop name, logo, and colours restored.');
+                flash('success', 'Default store and homepage settings restored.');
                 redirect('admin', ['tab' => 'settings']);
 
             case 'create_delivery_partner':
@@ -432,6 +444,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     } catch (Throwable $exception) {
         image_uploads()->discard($uploadedImage);
+        foreach ($heroOrbitUploads as $heroOrbitUpload) image_uploads()->discard($heroOrbitUpload);
         if (($_SERVER['HTTP_ACCEPT'] ?? '') === 'application/json') json_response(['error' => 'Unable to complete this action. Refresh and try again.'], 400);
         if (!$exception instanceof RuntimeException || $exception instanceof JsonException || $exception instanceof PDOException) {
             error_log((string) $exception);

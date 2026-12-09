@@ -214,12 +214,26 @@ function render_partner_account(array $partner): void
 function render_extended_settings(array $settings): void
 {
     ?>
-    <fieldset class="settings-group"><legend>Homepage &amp; announcement</legend>
+    <fieldset class="settings-group"><legend>Homepage content &amp; announcement</legend>
         <label>Announcement text<input name="announcement_text" maxlength="160" value="<?= h($settings['announcement_text']) ?>" placeholder="Leave blank to hide the announcement"></label>
         <label>Homepage heading<input name="hero_title" required minlength="2" maxlength="120" value="<?= h($settings['hero_title']) ?>"></label>
         <label>Homepage description<textarea name="hero_description" required minlength="2" maxlength="300" rows="3"><?= h($settings['hero_description']) ?></textarea></label>
         <label>Shop button text<input name="hero_button_text" required minlength="2" maxlength="40" value="<?= h($settings['hero_button_text']) ?>"></label>
+        <label>Hero kicker<input name="hero_kicker" maxlength="60" value="<?= h($settings['hero_kicker']) ?>"></label>
+        <label>Secondary button text<input name="hero_secondary_button_text" maxlength="40" value="<?= h($settings['hero_secondary_button_text']) ?>" placeholder="Leave blank to hide"></label>
+        <label>Player rating text<input name="hero_proof_rating" maxlength="60" value="<?= h($settings['hero_proof_rating']) ?>" placeholder="Leave blank to hide"></label>
+        <label>Player proof text<input name="hero_proof_copy" maxlength="100" value="<?= h($settings['hero_proof_copy']) ?>" placeholder="Leave blank to hide"></label>
+        <label>Dispatch stat<input name="hero_dispatch_value" maxlength="20" value="<?= h($settings['hero_dispatch_value']) ?>" placeholder="Leave blank to hide"></label>
+        <label>Dispatch label<input name="hero_dispatch_label" maxlength="30" value="<?= h($settings['hero_dispatch_label']) ?>" placeholder="Leave blank to hide"></label>
+        <label>Players stat<input name="hero_players_value" maxlength="20" value="<?= h($settings['hero_players_value']) ?>" placeholder="Leave blank to hide"></label>
+        <label>Players label<input name="hero_players_label" maxlength="30" value="<?= h($settings['hero_players_label']) ?>" placeholder="Leave blank to hide"></label>
+        <label>Scroll prompt<input name="hero_scroll_label" maxlength="40" value="<?= h($settings['hero_scroll_label']) ?>" placeholder="Leave blank to hide"></label>
         <label>Footer description<textarea name="footer_description" maxlength="300" rows="3"><?= h($settings['footer_description']) ?></textarea></label>
+    </fieldset>
+    <fieldset class="settings-group"><legend>Hero orbit graphics</legend>
+        <label>Orbit style<select name="hero_orbit_style"><?php foreach (Branding::HERO_ORBIT_STYLES as $value => $label): ?><option value="<?= h($value) ?>" <?= Branding::heroOrbitStyle($settings) === $value ? 'selected' : '' ?>><?= h($label) ?></option><?php endforeach; ?></select></label>
+        <p class="quiet-copy">Upload the center, orbit, and player-proof icons. Leave a file empty to keep the current image; use Restore default image to switch back.</p>
+        <div class="hero-orbit-image-grid"><?php foreach (Branding::HERO_IMAGES as $slot => $image): ?><?php render_hero_image_input($settings, $slot, $image); ?><?php endforeach; ?></div>
     </fieldset>
     <fieldset class="settings-group"><legend>Fonts, layout &amp; sections</legend>
         <label>Secondary colour<input type="color" name="secondary_color" value="<?= h($settings['secondary_color']) ?>"></label>

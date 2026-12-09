@@ -194,32 +194,35 @@ function render_home(): void
 {
     $categories = store()->categories();
     $featured = array_slice(array_filter(store()->products(), static fn(array $product): bool => $product['featured']), 0, 4);
+    $heroSettings = shop_settings();
     ?>
     <section class="hero">
         <div class="hero-content">
-            <div class="hero-kicker"><span class="pulse-ring"></span> THE SEASON IS YOURS</div>
+            <?php if ($heroSettings['hero_kicker'] !== ''): ?><div class="hero-kicker"><span class="pulse-ring"></span> <?= h($heroSettings['hero_kicker']) ?></div><?php endif; ?>
             <?php if (shop_settings()['hero_title'] === Branding::DEFAULTS['hero_title']): ?><h1>Find your <em>game.</em><br>Own your <span>orbit.</span></h1><?php else: ?><h1 class="custom-hero-title"><?= h(shop_settings()['hero_title']) ?></h1><?php endif; ?>
             <p><?= h(shop_settings()['hero_description']) ?></p>
             <div class="hero-actions">
                 <a class="button button-primary button-large" href="<?= h(url('shop')) ?>"><?= h(shop_settings()['hero_button_text']) ?> <span>→</span></a>
-                <?php if (shop_settings()['show_featured'] === '1'): ?><a class="button button-ghost button-large" href="#featured-products"><span class="play-mark">▶</span> See what’s new</a><?php endif; ?>
+                <?php if (shop_settings()['show_featured'] === '1' && $heroSettings['hero_secondary_button_text'] !== ''): ?><a class="button button-ghost button-large" href="#featured-products"><span class="play-mark">▶</span> <?= h($heroSettings['hero_secondary_button_text']) ?></a><?php endif; ?>
             </div>
-            <div class="hero-proof">
-                <div class="avatar-group"><span><img src="/assets/images/football.svg" alt=""></span><span><img src="/assets/images/bat.svg" alt=""></span><span><img src="/assets/images/racket.svg" alt=""></span></div>
-                <p><strong>4.9 / 5 from players</strong><br>Gear that earns a place in your kit.</p>
-            </div>
+            <?php if ($heroSettings['hero_proof_rating'] !== '' || $heroSettings['hero_proof_copy'] !== ''): ?>
+                <div class="hero-proof">
+                    <div class="avatar-group" aria-hidden="true"><?php foreach (['proof_one', 'proof_two', 'proof_three'] as $slot): ?><span><img src="<?= h(Branding::heroImageUrl($heroSettings, $slot)) ?>" alt=""></span><?php endforeach; ?></div>
+                    <p><?php if ($heroSettings['hero_proof_rating'] !== ''): ?><strong><?= h($heroSettings['hero_proof_rating']) ?></strong><?php endif; ?><?php if ($heroSettings['hero_proof_rating'] !== '' && $heroSettings['hero_proof_copy'] !== ''): ?><br><?php endif; ?><?= h($heroSettings['hero_proof_copy']) ?></p>
+                </div>
+            <?php endif; ?>
         </div>
-        <div class="hero-visual" aria-hidden="true">
+        <div class="hero-visual hero-orbit-style-<?= h(Branding::heroOrbitStyle($heroSettings)) ?>" aria-hidden="true">
             <div class="hero-grid"></div>
-            <div class="planet planet-main"><img class="planet-main-image" src="/assets/images/football.svg" alt=""></div>
-            <div class="planet planet-small planet-one"><img class="planet-orbit-image" src="/assets/images/bat.svg" alt=""></div>
-            <div class="planet planet-small planet-two"><img class="planet-orbit-image" src="/assets/images/racket.svg" alt=""></div>
-            <div class="planet planet-small planet-three"><img class="planet-orbit-image" src="/assets/images/basketball.svg" alt=""></div>
+            <div class="planet planet-main"><img class="planet-main-image" src="<?= h(Branding::heroImageUrl($heroSettings, 'center')) ?>" alt=""></div>
+            <div class="planet planet-small planet-one"><img class="planet-orbit-image" src="<?= h(Branding::heroImageUrl($heroSettings, 'one')) ?>" alt=""></div>
+            <div class="planet planet-small planet-two"><img class="planet-orbit-image" src="<?= h(Branding::heroImageUrl($heroSettings, 'two')) ?>" alt=""></div>
+            <div class="planet planet-small planet-three"><img class="planet-orbit-image" src="<?= h(Branding::heroImageUrl($heroSettings, 'three')) ?>" alt=""></div>
             <div class="orbit orbit-large"></div><div class="orbit orbit-mid"></div><div class="orbit orbit-small"></div>
-            <div class="hero-stat stat-one"><strong>48h</strong><span>dispatch</span></div>
-            <div class="hero-stat stat-two"><strong>12k+</strong><span>players equipped</span></div>
+            <?php if ($heroSettings['hero_dispatch_value'] !== '' || $heroSettings['hero_dispatch_label'] !== ''): ?><div class="hero-stat stat-one"><?php if ($heroSettings['hero_dispatch_value'] !== ''): ?><strong><?= h($heroSettings['hero_dispatch_value']) ?></strong><?php endif; ?><?php if ($heroSettings['hero_dispatch_label'] !== ''): ?><span><?= h($heroSettings['hero_dispatch_label']) ?></span><?php endif; ?></div><?php endif; ?>
+            <?php if ($heroSettings['hero_players_value'] !== '' || $heroSettings['hero_players_label'] !== ''): ?><div class="hero-stat stat-two"><?php if ($heroSettings['hero_players_value'] !== ''): ?><strong><?= h($heroSettings['hero_players_value']) ?></strong><?php endif; ?><?php if ($heroSettings['hero_players_label'] !== ''): ?><span><?= h($heroSettings['hero_players_label']) ?></span><?php endif; ?></div><?php endif; ?>
         </div>
-        <div class="hero-scroll">SCROLL TO EXPLORE <span>↓</span></div>
+        <?php if ($heroSettings['hero_scroll_label'] !== ''): ?><div class="hero-scroll"><?= h($heroSettings['hero_scroll_label']) ?> <span>↓</span></div><?php endif; ?>
     </section>
 
     <?php if (shop_settings()['show_benefits'] === '1'): ?><section class="benefit-strip">

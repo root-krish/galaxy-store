@@ -336,10 +336,24 @@ with tempfile.TemporaryDirectory(prefix='galaxy-http-') as directory:
             check(gear['category_id']==category['id'] and gear['visual']=='🏊', 'Admin can add gear to a new category with a custom icon')
             check('Swim Goggles' in guest.request('/?page=shop&category='+str(category['id']))[1], 'New gear is visible in its category')
 
-            extended = dict(action='save_branding', hero_title='Ready for your next match', hero_description='New homepage description', hero_button_text='Browse equipment', announcement_text='Weekend gear offers', footer_description='Your local sports specialists', heading_font='modern', card_style='square', catalogue_columns='3', show_benefits='0', show_story='0', show_quote='0', support_email='help@example.com', support_phone='9876543210', secondary_color='#123abc', return_page='admin', return_tab='settings')
+            extended = dict(action='save_branding', hero_title='Ready for your next match', hero_description='New homepage description', hero_button_text='Browse equipment', hero_kicker='PLAY YOUR WAY', hero_secondary_button_text='Fresh arrivals', hero_proof_rating='4.8 / 5 from athletes', hero_proof_copy='Built for everyday training.', hero_dispatch_value='24h', hero_dispatch_label='ships fast', hero_players_value='8k+', hero_players_label='active players', hero_scroll_label='EXPLORE THE STORE', announcement_text='Weekend gear offers', footer_description='Your local sports specialists', heading_font='modern', card_style='square', catalogue_columns='3', hero_orbit_style='clean', show_benefits='0', show_story='0', show_quote='0', support_email='help@example.com', support_phone='9876543210', secondary_color='#123abc', return_page='admin', return_tab='settings')
             manager.post(**extended)
             home = guest.request('/')[1]
             check('Ready for your next match' in home and 'Weekend gear offers' in home and 'Browse equipment' in home, 'Homepage content customization is rendered')
+            check('hero-orbit-style-clean' in home, 'Hero orbit style setting applies')
+            check('PLAY YOUR WAY' in home and 'Fresh arrivals' in home and 'Built for everyday training.' in home and '24h' in home and 'EXPLORE THE STORE' in home, 'Hero text and stats are configurable')
+            settings_page = manager.request('/?page=admin&tab=settings')[1]
+            check('name="hero_orbit_style"' in settings_page and 'name="hero_orbit_center_file"' in settings_page and 'name="hero_proof_icon_one_file"' in settings_page and 'name="hero_kicker"' in settings_page, 'Admin can configure hero text and every image slot')
+            manager.upload(extended, 'hero_orbit_center_file', 'hero.png', png)
+            custom_image = json.loads(data_path.read_text())['settings']['hero_orbit_center_image']
+            home = guest.request('/')[1]
+            check(custom_image and f'image={custom_image}' in home, 'Uploaded hero image is used by the home orbit')
+            manager.upload(extended, 'hero_proof_icon_two_file', 'proof.png', png)
+            proof_image = json.loads(data_path.read_text())['settings']['hero_proof_icon_two_image']
+            check(proof_image and f'image={proof_image}' in guest.request('/')[1], 'Uploaded proof icon is used by the hero')
+            manager.post(**{**extended, 'hero_orbit_style': 'compact', 'hero_orbit_center_default': '1'})
+            home = guest.request('/')[1]
+            check(json.loads(data_path.read_text())['settings']['hero_orbit_center_image'] is None and 'hero-orbit-style-compact' in home and 'class="planet-main-image" src="/assets/images/football.svg"' in home, 'Hero image restores to its default and style switches')
             check('benefit-strip' not in home and 'story-panel' not in home and 'quote-strip' not in home, 'Homepage section visibility settings work')
             check('cards-square catalogue-cols-3' in home and 'Arial, Helvetica, sans-serif' in home and '--violet:#123abc' in home, 'Layout, font, and secondary colour apply')
             check('mailto:help@example.com' in home and 'tel:9876543210' in home, 'Public contact links appear in footer')

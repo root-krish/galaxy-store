@@ -151,7 +151,8 @@
   document.querySelectorAll('[data-photo-input]').forEach((input) => {
     const preview = input.closest('.photo-controls')?.querySelector('[data-photo-preview]');
     let previewUrl;
-    const reset = input.closest('form')?.querySelector('[name="default_photo"]');
+    const resetName = input.dataset.resetField || 'default_photo';
+    const reset = input.closest('form')?.elements.namedItem(resetName);
     reset?.addEventListener('change', () => {
       if (!reset.checked) return;
       input.value = '';
@@ -170,8 +171,8 @@
         preview.src = previewUrl;
         preview.hidden = false;
         // Selecting a new photo takes precedence over returning to the default.
-        const reset = input.closest('form')?.querySelector('[name="default_photo"]');
-        if (reset) reset.checked = false;
+        const resetControl = input.closest('form')?.elements.namedItem(resetName);
+        if (resetControl) resetControl.checked = false;
       }
       input.reportValidity();
     });

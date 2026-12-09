@@ -34,6 +34,22 @@ function render_photo_input(string $field, string $label, bool $hasPhoto): void
     <?php
 }
 
+function render_hero_image_input(array $settings, string $slot, array $image): void
+{
+    $setting = $image['setting'];
+    ?>
+    <div class="hero-orbit-image-option">
+        <div class="hero-orbit-image-current"><strong><?= h($image['label']) ?></strong><img src="<?= h(Branding::heroImageUrl($settings, $slot)) ?>" alt=""></div>
+        <div class="photo-controls">
+            <label>Choose a replacement<input type="file" name="<?= h($image['upload']) ?>" accept="image/jpeg,image/png,image/webp" data-photo-input data-reset-field="<?= h($image['reset']) ?>"></label>
+            <p class="quiet-copy">JPG, PNG, or WebP up to 2 MB and 4096 × 4096 pixels. Leave empty to keep the current image.</p>
+            <img class="photo-preview" data-photo-preview alt="Selected image preview" hidden>
+            <?php if (!empty($settings[$setting])): ?><label class="checkbox-label"><input type="checkbox" name="<?= h($image['reset']) ?>" value="1"><span>Restore default image</span></label><?php endif; ?>
+        </div>
+    </div>
+    <?php
+}
+
 function render_profile_page(array $user): void
 {
     ?>
@@ -171,7 +187,7 @@ function render_branding_settings(): void
 {
     $settings = shop_settings();
     ?>
-    <div class="workspace-content-head"><div><p class="eyebrow">STORE SETTINGS</p><h2>Your shop, your identity.</h2><p>Update the name, logo, and colours used across your website and receipts.</p></div></div>
+    <div class="workspace-content-head"><div><p class="eyebrow">STORE SETTINGS</p><h2>Your shop, your identity.</h2><p>Update your storefront identity, homepage content, and hero visuals.</p></div></div>
     <section class="admin-card demo-access-panel"><h3>Demo access</h3><p>Demo access is <strong><?= $settings['demo_access'] === '1' ? 'On' : 'Off' ?></strong>. Turning it off blocks all seeded demo accounts and ends their existing sessions. Create a personal administrator in Administrators first.</p><form method="post" class="finance-filters"><?= csrf_field() ?><input type="hidden" name="action" value="set_demo_access"><input type="hidden" name="return_page" value="admin"><input type="hidden" name="return_tab" value="settings"><label>Demo account access<select name="demo_access"><option value="1" <?= $settings['demo_access'] === '1' ? 'selected' : '' ?>>On</option><option value="0" <?= $settings['demo_access'] === '0' ? 'selected' : '' ?>>Off</option></select></label><button class="button button-primary" type="submit">Save demo access</button></form></section>
     <section class="admin-card"><h3>Delivery PIN codes</h3><p>Customers can check out only for active PIN codes.</p>
         <form method="post" class="finance-filters"><?= csrf_field() ?><input type="hidden" name="action" value="save_serviceable_pincode"><input type="hidden" name="return_page" value="admin"><input type="hidden" name="return_tab" value="settings"><label>PIN code<input name="pincode" required pattern="[1-9][0-9]{5}" maxlength="6" inputmode="numeric" placeholder="700001"></label><label>Status<select name="status"><option value="active">Active</option><option value="inactive">Inactive</option></select></label><button class="button button-primary" type="submit">Add or update PIN code</button></form>

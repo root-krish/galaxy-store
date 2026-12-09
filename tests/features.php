@@ -126,11 +126,22 @@ try {
     denied(fn() => $repository->saveBranding(['shop_logo' => '../secret.php'], $admin), 'Unsafe logo rejected');
     denied(fn() => $repository->saveBranding(['shop_name' => ''], $admin), 'Empty shop name rejected');
     denied(fn() => $repository->saveBranding(['text_color' => '#ffffff'], $admin), 'Unreadable text colour rejected');
+    $repository->saveBranding(['hero_orbit_style' => 'clean', 'hero_orbit_center_image' => $image], $admin);
+    verify($repository->settings()['hero_orbit_style'] === 'clean' && $repository->settings()['hero_orbit_center_image'] === $image, 'Hero orbit style and image settings persist');
+    $repository->saveBranding(['hero_kicker' => 'Play your way', 'hero_dispatch_value' => '24h'], $admin);
+    verify($repository->settings()['hero_kicker'] === 'Play your way' && $repository->settings()['hero_dispatch_value'] === '24h', 'Hero copy and stats persist');
+    verify(Branding::heroOrbitStyle([]) === 'default' && Branding::heroImageUrl([], 'center') === '/assets/images/football.svg', 'Missing hero settings fall back to default style and image');
+    verify(Branding::heroImageUrl(['hero_orbit_center_image' => $image], 'center') === '/assets/images/football.svg', 'Missing uploaded image falls back to default asset');
+    denied(fn() => $repository->saveBranding(['hero_orbit_style' => 'unexpected'], $admin), 'Unknown hero orbit style rejected');
+    denied(fn() => $repository->saveBranding(['hero_orbit_center_image' => '../outside.png'], $admin), 'Unsafe hero orbit image name rejected');
+    denied(fn() => $repository->saveBranding(['hero_kicker' => ['invalid']], $admin), 'Hero text rejects non-string values');
     $repository->saveBranding(['shop_name' => 'Orbit Updated'], $admin);
     verify($repository->settings()['shop_logo'] === $image, 'Editing shop name preserves logo');
     denied(fn() => $repository->resetBranding($customer), 'Default branding reset is admin only');
     $repository->resetBranding($admin);
-    verify($repository->settings()['shop_name'] === SG_NAME && $repository->settings()['shop_logo'] === null, 'Branding reset restores defaults');
+    verify($repository->settings()['shop_name'] === SG_NAME && $repository->settings()['shop_logo'] === null
+        && $repository->settings()['hero_orbit_style'] === 'default' && $repository->settings()['hero_orbit_center_image'] === null,
+        'Branding reset restores default store and hero graphics');
     verify($repository->settings()['tax_rate'] === $tax, 'Reset preserves financial settings');
 
     $cancelOrder = $repository->createOrder($repository->user(2), [6 => 1], $address);

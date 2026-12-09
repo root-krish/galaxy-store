@@ -120,6 +120,14 @@ main { min-height: 65vh; overflow: hidden; }
 .planet-one { top: 35px; left: 18%; transform: rotate(-9deg); animation: float 4.7s .4s ease-in-out infinite; }
 .planet-two { right: 5%; top: 189px; background: #e9e5ff; animation: float 5.1s .8s ease-in-out infinite; }
 .planet-three { left: 15%; bottom: 15px; width: 52px; height: 52px; background: #ffd9bc; font-size: 26px; animation: float 5s 1s ease-in-out infinite; }
+.hero-orbit-style-clean .hero-grid, .hero-orbit-style-clean .orbit { opacity: 0; }
+.hero-orbit-style-clean .planet { box-shadow: none; }
+.hero-orbit-style-clean .planet-main { background: transparent; }
+.hero-orbit-style-clean .planet-main::after { display: none; }
+.hero-orbit-style-clean .planet-small { background: transparent; }
+.hero-orbit-style-compact .planet-main { width: clamp(150px, 17vw, 224px); }
+.hero-orbit-style-compact .planet-small { width: 52px; height: 52px; }
+.hero-orbit-style-compact .planet-three { width: 42px; height: 42px; }
 @keyframes float { 0%,100% { transform: translateY(0) rotate(-5deg); } 50% { transform: translateY(-12px) rotate(3deg); } }
 .orbit { position: absolute; border: 1px solid rgba(80,105,99,.26); border-radius: 50%; transform: rotate(-24deg); }
 .orbit-large { width: 490px; height: 188px; left: 5%; top: 161px; }.orbit-mid { width: 370px; height: 136px; left: 17%; top: 191px; }.orbit-small { width: 284px; height: 102px; left: 27%; top: 211px; }
@@ -254,6 +262,10 @@ main { min-height: 65vh; overflow: hidden; }
 .photo-controls input[type=file] { width: 100%; max-width: 100%; padding: 10px; }
 .photo-controls .quiet-copy { font-size: 12px; }
 .photo-preview { width: 120px; height: 120px; margin: 12px 0; object-fit: contain; border: 1px solid var(--line); border-radius: 12px; }
+.hero-orbit-image-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.hero-orbit-image-option { display: grid; grid-template-columns: 72px minmax(0, 1fr); align-items: start; gap: 12px; min-width: 0; }
+.hero-orbit-image-current { display: grid; justify-items: center; gap: 7px; color: var(--muted); font-size: 11px; text-align: center; }
+.hero-orbit-image-current img { width: 64px; height: 64px; object-fit: contain; border: 1px solid var(--line); border-radius: 50%; background: var(--paper); }
 .profile-settings { max-width: 820px; margin: 0 auto; padding-bottom: 70px; }
 .photo-settings-form { margin: 24px 0; padding: 24px; border: 1px solid var(--line); border-radius: 14px; background: white; }
 .partner-list .profile-card { margin-top: 16px; padding: 16px; overflow-wrap: anywhere; }
@@ -326,7 +338,7 @@ main { min-height: 65vh; overflow: hidden; }
 .order-action-form label { display: grid; gap: 5px; font-size: 11px; }
 .order-action-form textarea { width: 100%; min-height: 76px; resize: vertical; padding: 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
 .cancellation-reason { max-width: 240px; white-space: normal; overflow-wrap: anywhere; font-size: 11px; }
-@media (max-width: 570px) { .brand-text { max-width: 135px; } .contact-settings-form { padding: 16px; } }
+@media (max-width: 570px) { .brand-text { max-width: 135px; } .contact-settings-form { padding: 16px; } .hero-orbit-image-grid { grid-template-columns: 1fr; } }
 
 /* Catalogue organisation and administrator account controls. */
 .settings-group { display: grid; gap: 14px; margin: 15px 0 0; padding: 18px; border: 1px solid var(--line); border-radius: 12px; min-width: 0; }
