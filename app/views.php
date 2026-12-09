@@ -209,12 +209,12 @@ function render_home(): void
                 <p><strong>4.9 / 5 from players</strong><br>Gear that earns a place in your kit.</p>
             </div>
         </div>
-        <div class="hero-visual" aria-label="Sports gear orbit illustration">
+        <div class="hero-visual" aria-hidden="true">
             <div class="hero-grid"></div>
-            <div class="planet planet-main"><img src="/assets/images/football.svg" alt="Football"></div>
-            <div class="planet planet-small planet-one"><img src="/assets/images/bat.svg" alt=""></div>
-            <div class="planet planet-small planet-two"><img src="/assets/images/racket.svg" alt=""></div>
-            <div class="planet planet-small planet-three"><img src="/assets/images/basketball.svg" alt=""></div>
+            <div class="planet planet-main"><img class="planet-main-image" src="/assets/images/football.svg" alt=""></div>
+            <div class="planet planet-small planet-one"><img class="planet-orbit-image" src="/assets/images/bat.svg" alt=""></div>
+            <div class="planet planet-small planet-two"><img class="planet-orbit-image" src="/assets/images/racket.svg" alt=""></div>
+            <div class="planet planet-small planet-three"><img class="planet-orbit-image" src="/assets/images/basketball.svg" alt=""></div>
             <div class="orbit orbit-large"></div><div class="orbit orbit-mid"></div><div class="orbit orbit-small"></div>
             <div class="hero-stat stat-one"><strong>48h</strong><span>dispatch</span></div>
             <div class="hero-stat stat-two"><strong>12k+</strong><span>players equipped</span></div>

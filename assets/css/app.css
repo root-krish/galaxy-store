@@ -114,8 +114,9 @@ main { min-height: 65vh; overflow: hidden; }
 .planet { position: absolute; display: grid; place-items: center; border-radius: 50%; box-shadow: 0 23px 38px rgba(20,42,26,.14); }
 .planet-main { width: clamp(180px, 20vw, 267px); aspect-ratio: 1; top: 95px; left: 30%; z-index: 3; background: radial-gradient(circle at 32% 25%, #e8ffd0 0 3%, #cefc6b 4% 17%, #9aca22 48%, #4e7213 100%); font-size: clamp(81px, 9vw, 130px); animation: float 5.5s ease-in-out infinite; }
 .planet-main::after { content: ""; position: absolute; width: 119%; height: 31%; border: 12px solid rgba(94,127,20,.58); border-left-color: transparent; border-right-color: transparent; border-radius: 50%; transform: rotate(-23deg); }
-.planet-main span { filter: drop-shadow(0 7px 3px rgba(0,0,0,.12)); }
+.planet .planet-main-image { position: relative; z-index: 1; width: 76%; height: 76%; object-fit: contain; filter: drop-shadow(0 7px 3px rgba(0,0,0,.12)); }
 .planet-small { z-index: 4; width: 64px; height: 64px; background: var(--white); font-size: 31px; }
+.planet .planet-orbit-image { display: block; width: 68%; height: 68%; object-fit: contain; }
 .planet-one { top: 35px; left: 18%; transform: rotate(-9deg); animation: float 4.7s .4s ease-in-out infinite; }
 .planet-two { right: 5%; top: 189px; background: #e9e5ff; animation: float 5.1s .8s ease-in-out infinite; }
 .planet-three { left: 15%; bottom: 15px; width: 52px; height: 52px; background: #ffd9bc; font-size: 26px; animation: float 5s 1s ease-in-out infinite; }
@@ -417,7 +418,6 @@ main { min-height: 65vh; overflow: hidden; }
 #cart-drawer p { padding: 14px 0; border-bottom: 1px solid #ccc; }
 #cart-drawer .button { margin-top: 24px; }
 .product-illustration { display: block; width: 100%; height: 100%; max-width: 100%; max-height: 100%; object-fit: contain; }
-.planet img { width: 85%; height: 85%; object-fit: contain; }
 .avatar-group img { width: 100%; height: 100%; object-fit: contain; }
 @media (max-width: 1200px) {
   .nav-wrap { display: grid; grid-template-columns: minmax(0, 1fr) auto; height: auto; min-height: 82px; gap: 14px; padding-top: 14px; padding-bottom: 14px; }
