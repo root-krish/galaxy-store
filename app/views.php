@@ -510,8 +510,8 @@ function render_register_page(): void
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="register"><input type="hidden" name="return_page" value="register">
                     <div class="form-grid two">
-                        <label>Full name<input type="text" name="name" required pattern="(?=.*[A-Za-z])[A-Za-z ]{3,50}" minlength="3" maxlength="50" title="Use 3–50 letters and spaces, with at least one letter. Example: Ananya Roy." autocomplete="name" placeholder="Ananya Roy"></label>
-                        <label>Phone number<input type="tel" name="phone" required pattern="[6-9][0-9]{9}" maxlength="10" title="Enter 10 digits starting with 6, 7, 8, or 9. Example: 9876543210." inputmode="numeric" autocomplete="tel" placeholder="9876543210"></label>
+                        <label>Full name<input type="text" name="name" required pattern="(?=.*[A-Za-z])[A-Za-z ]{3,50}" minlength="3" maxlength="50" title="Use 3–50 letters and spaces, with at least one letter. Example: Ananya Roy." autocomplete="name" placeholder="Krish"></label>
+                        <label>Phone number<input type="tel" name="phone" required pattern="[6-9][0-9]{9}" maxlength="10" title="Enter 10 digits starting with 6, 7, 8, or 9. Example: 9876543210." inputmode="numeric" autocomplete="tel" placeholder="9876543211"></label>
                     </div>
                     <label>Email address<input type="email" name="email" required autocomplete="email" placeholder="you@example.com"></label>
                     <label>Create a password<input type="password" name="password" minlength="8" required autocomplete="new-password" placeholder="At least 8 characters"></label>
