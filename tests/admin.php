@@ -2,6 +2,7 @@
 declare(strict_types=1);
 require __DIR__ . '/../app/bootstrap.php';
 $path = sys_get_temp_dir() . '/galaxy-admin-' . bin2hex(random_bytes(8)) . '.json';
+$rateLimitPath = $path . '-rate-limit.json';
 $repository = new Store($path);
 $checks = 0;
 function verify(bool $condition, string $message): void {
@@ -14,8 +15,14 @@ function denied(callable $callback, string $message): void {
     throw new RuntimeException($message);
 }
 try {
+    verify(time_of_day_greeting(0) === 'Keep going' && time_of_day_greeting(1) === 'Keep going'
+        && time_of_day_greeting(4) === 'Keep going' && time_of_day_greeting(5) === 'Good morning'
+        && time_of_day_greeting(11) === 'Good morning' && time_of_day_greeting(12) === 'Good afternoon'
+        && time_of_day_greeting(16) === 'Good afternoon' && time_of_day_greeting(17) === 'Good evening'
+        && time_of_day_greeting(23) === 'Good evening',
+        'Admin greeting follows local time, including overnight hours');
     $admin = $repository->user(1); $customer = $repository->user(2); $courier = $repository->user(3);
-    $account = ['name' => 'Second Admin', 'email' => 'SECOND@example.com', 'phone' => '+91 98765 43210', 'password' => 'Second@123', 'role' => 'customer'];
+    $account = ['name' => 'Second Admin', 'email' => 'SECOND@example.com', 'phone' => '9876543210', 'password' => 'Second@123', 'role' => 'customer'];
     foreach ([$customer, $courier, ['id' => 999, 'role' => 'admin'], array_replace($customer, ['role' => 'admin'])] as $actor) denied(fn() => $repository->createAdministrator($account, $actor), 'Only persisted active admins may create administrators');
     $second = $repository->createAdministrator($account, $admin);
     verify($second['role'] === 'admin' && $second['email'] === 'second@example.com' && $second['created_by'] === 1, 'Admin creates another admin with normalized details');
@@ -33,6 +40,33 @@ try {
     $updated = $repository->updateAdminProfile($profile + ['password' => 'Changed@123', 'current_password' => 'Admin@123'], $admin);
     verify($repository->authenticate('updated.admin@example.com', 'Changed@123') !== null && $updated['auth_version'] === 1, 'Admin can change own password and revoke other sessions');
 
+    $customerRecord = $repository->customerDirectoryRecord(2);
+    verify($customerRecord['id'] === 2 && $customerRecord['email'] === $customer['email']
+        && count($customerRecord['addresses']) === 1 && $customerRecord['addresses'][0]['order_count'] === 2
+        && $customerRecord['total_orders'] === 2,
+        'Customer directory includes profile details, total orders, and deduplicated order addresses');
+    verify(count($repository->customerDirectory($customer['email'])) === 1
+        && count($repository->customerDirectory($customerRecord['addresses'][0]['order_number'])) === 1
+        && $repository->customerDirectory('no matching customer') === [],
+        'Customer directory search matches profile and order details');
+    verify($repository->customerDirectoryRecord(1) === null, 'Customer export lookup excludes administrator accounts');
+    denied(fn() => $repository->manageCustomerAccess(2, 'deactivate', 'Access review needed', $customer), 'Customer access management is admin only');
+    denied(fn() => $repository->manageCustomerAccess(2, 'deactivate', '', $second), 'Customer deactivation requires a reason');
+    denied(fn() => $repository->manageCustomerAccess(2, 'deactivate', 'bad', $second), 'Customer deactivation reason must meet its minimum length');
+    $customerReason = 'Account details require verification';
+    $deactivatedCustomer = $repository->manageCustomerAccess(2, 'deactivate', $customerReason, $second);
+    $deactivationNotice = $repository->authenticateWithNotice($customer['email'], 'Customer@123')['notice'];
+    $wrongPasswordNotice = $repository->authenticateWithNotice($customer['email'], 'wrong-password')['notice'];
+    verify(!$deactivatedCustomer['is_active'] && $deactivatedCustomer['account_reason'] === $customerReason
+        && end($deactivatedCustomer['account_events'])['reason'] === $customerReason
+        && $repository->authenticate($customer['email'], 'Customer@123') === null
+        && $deactivationNotice !== null && str_contains($deactivationNotice, $customerReason)
+        && $wrongPasswordNotice === null,
+        'Deactivation blocks sign-in and reveals the saved reason only after password verification');
+    $reactivatedCustomer = $repository->manageCustomerAccess(2, 'activate', '', $second);
+    verify($reactivatedCustomer['is_active'] && $reactivatedCustomer['auth_version'] === $deactivatedCustomer['auth_version'] + 1
+        && $reactivatedCustomer['account_reason'] === '' && $repository->authenticate($customer['email'], 'Customer@123') !== null, 'Reactivating a customer restores sign-in and invalidates prior sessions');
+
     $attributes = ['name' => 'Swimming', 'icon' => '🏊', 'color' => 'blue'];
     foreach ([$customer, $courier] as $actor) denied(fn() => $repository->saveCategory($attributes, $actor), 'Category management is admin only');
     $category = $repository->saveCategory($attributes, $second);
@@ -49,6 +83,46 @@ try {
     $gear = array_replace($repository->product(1), ['id' => 0, 'sku' => 'SWIM-001', 'name' => 'Swimming goggles', 'category_id' => $category['id'], 'visual' => '🏊', 'image_path' => $image, 'stock' => 10]);
     $product = $repository->saveProduct($gear);
     verify($repository->products(null, $category['id'])[0]['id'] === $product['id'] && $product['visual'] === '🏊', 'New gear uses newly created category and custom icon');
+    denied(fn() => $repository->manageCatalogItem('product', $product['id'], 'hide', 'No permission here', $customer), 'Only admins can hide catalog items');
+    denied(fn() => $repository->manageCatalogItem('product', $product['id'], 'hide', '', $admin), 'Catalog changes require a reason');
+    denied(fn() => $repository->manageCatalogItem('product', $product['id'], 'unknown', 'Invalid operation', $admin), 'Catalog actions are explicitly allow-listed');
+    denied(fn() => $repository->manageCatalogItem('product', $product['id'], 'permanent_delete', 'Skip the archive', $admin), 'Permanent deletion requires the item to be hidden first');
+    $hiddenCategory = $repository->manageCatalogItem('category', $category['id'], 'hide', 'Seasonal range paused', $admin);
+    verify(!$hiddenCategory['is_active'] && !in_array($category['id'], array_column($repository->categories(), 'id'), true)
+        && $repository->products(null, $category['id']) === [], 'Hiding a category removes its products from the storefront');
+    verify($repository->publicProduct($product['id']) === null, 'Products assigned to a hidden category cannot be opened directly');
+    denied(fn() => $repository->toggleWishlist($customer, $product['id']), 'Products in hidden categories cannot be added to a wishlist');
+    denied(fn() => $repository->createOrder($customer, [$product['id'] => 1], ['recipient' => 'Souvagya', 'phone' => '9876543210', 'address' => '18 Lake View Road', 'city' => 'Kolkata', 'postal_code' => '700029', 'payment_method' => 'cod']), 'Products in hidden categories cannot be checked out');
+    denied(fn() => $repository->manageCatalogItem('category', $category['id'], 'permanent_delete', 'Remove category', $admin), 'Category deletion is blocked while products reference it');
+    $hiddenCategory = $repository->saveCategory(array_replace($hiddenCategory, ['name' => 'Water Sports Archive']), $admin);
+    verify(!$hiddenCategory['is_active'], 'Editing a hidden category preserves its hidden state');
+    $repository->manageCatalogItem('category', $category['id'], 'unhide', 'Seasonal range restored', $admin);
+    $hiddenProduct = $repository->manageCatalogItem('product', $product['id'], 'hide', 'Discontinued colorway', $admin);
+    verify(!$hiddenProduct['is_active'] && $repository->publicProduct($product['id']) === null
+        && count(array_filter($repository->catalogProducts(true), static fn(array $item): bool => (int) $item['id'] === (int) $product['id'])) === 1,
+        'Hidden products disappear from public lookup but remain in the admin archive');
+    $repository->saveProduct(array_replace($hiddenProduct, ['name' => 'Swimming goggles updated']));
+    verify(!$repository->product($product['id'])['is_active'], 'Editing a hidden product preserves its archive state');
+    denied(fn() => $repository->manageCatalogItem('product', 5, 'hide', 'Hide active item', $customer), 'Non-admins cannot hide products');
+    $repository->manageCatalogItem('product', 5, 'hide', 'Temporarily unavailable', $admin);
+    denied(fn() => $repository->manageCatalogItem('product', 5, 'permanent_delete', 'Remove from catalog', $admin), 'Products in active orders cannot be permanently deleted');
+    $repository->manageCatalogItem('product', 5, 'unhide', 'Product restored', $admin);
+    $deletedProduct = $repository->manageCatalogItem('product', $product['id'], 'permanent_delete', 'Product discontinued permanently', $admin);
+    verify($deletedProduct['name'] === 'Swimming goggles updated' && $repository->product($product['id']) === null,
+        'Hidden products can be permanently deleted with a reason');
+    $repository->manageCatalogItem('category', $category['id'], 'hide', 'Collection retired', $admin);
+    $repository->manageCatalogItem('category', $category['id'], 'permanent_delete', 'Collection removed permanently', $admin);
+    verify($repository->category($category['id']) === null, 'An empty hidden category can be permanently deleted');
+    $repository->manageCatalogItem('product', 6, 'hide', 'Old product retired', $admin);
+    $repository->manageCatalogItem('product', 6, 'permanent_delete', 'Old product removed permanently', $admin);
+    verify($repository->product(6) === null && $repository->order(1)['lines'][1]['product_id'] === null
+        && $repository->order(1)['lines'][1]['name'] === 'Pulse Flex Yoga Mat', 'Permanent product deletion preserves order snapshots and releases product references');
+    verify(count(array_filter($repository->catalogEvents(), static fn(array $event): bool => $event['item_type'] === 'product' && $event['item_id'] === 6 && $event['action'] === 'permanent_delete' && $event['reason'] === 'Old product removed permanently')) === 1,
+        'Catalog deletion reasons remain in the permanent audit history');
+    $emptyCategory = $repository->saveCategory(['name' => 'Archive', 'icon' => '⚽', 'color' => 'lime'], $admin);
+    $repository->manageCatalogItem('category', $emptyCategory['id'], 'hide', 'Empty category retired', $admin);
+    $repository->manageCatalogItem('category', $emptyCategory['id'], 'unhide', 'Category required again', $admin);
+    verify($repository->category($emptyCategory['id'])['is_active'], 'Hidden categories can be restored');
 
     foreach ([$customer, $courier] as $actor) denied(fn() => $repository->manageDeliveryPartner(3, 'block', 'Missed deliveries', $actor), 'Partner access controls are admin only');
     foreach (['', '  ', 'bad', str_repeat('a', 501)] as $reason) denied(fn() => $repository->manageDeliveryPartner(3, 'block', $reason, $admin), 'Account changes require a proper reason');
@@ -76,14 +150,26 @@ try {
     denied(fn() => $repository->updateDeliveryPartner(3, $profile, $admin), 'Deleted accounts cannot be edited');
     verify($repository->authenticate($courier['email'], 'Delivery@123') === null, 'Deleted partner cannot sign in');
 
-    $custom = ['hero_title' => 'Your next match starts here', 'announcement_text' => '', 'heading_font' => 'modern', 'card_style' => 'square', 'catalogue_columns' => '3', 'show_story' => '0', 'support_email' => 'help@example.com', 'support_phone' => '+91 98765 43210', 'secondary_color' => '#123abc'];
+    $custom = ['hero_title' => 'Your next match starts here', 'announcement_text' => '', 'heading_font' => 'modern', 'card_style' => 'square', 'catalogue_columns' => '3', 'show_story' => '0', 'support_email' => 'help@example.com', 'support_phone' => '+91 98765 43210', 'pickup_map_url' => 'https://maps.app.goo.gl/example', 'secondary_color' => '#123abc'];
     $repository->saveBranding($custom, $second);
-    verify($repository->settings()['hero_title'] === $custom['hero_title'] && $repository->settings()['show_story'] === '0', 'Extended website settings persist');
+    verify($repository->settings()['hero_title'] === $custom['hero_title'] && $repository->settings()['show_story'] === '0'
+        && $repository->settings()['pickup_map_url'] === $custom['pickup_map_url'], 'Extended website and pickup location settings persist');
+    verify(Branding::googleMapsUrl('https://www.google.com/maps/place/Sports+Galaxy') !== null
+        && Branding::googleMapsUrl('https://example.com/maps') === null, 'Only HTTPS Google Maps links are accepted');
     verify(str_contains(Branding::cssVariables($repository->settings())['--display'], 'Arial') && Branding::cssVariables($repository->settings())['--violet'] === '#123abc', 'Font and secondary colour generate safe CSS');
-    foreach ([['heading_font' => 'url(evil)'], ['card_style' => 'evil'], ['catalogue_columns' => '12'], ['show_story' => 'yes'], ['support_email' => 'bad'], ['support_phone' => 'bad'], ['hero_title' => str_repeat('a', 121)], ['secondary_color' => 'red;evil']] as $invalid) denied(fn() => $repository->saveBranding($invalid, $second), 'Invalid customization rejected atomically');
+    foreach ([['heading_font' => 'url(evil)'], ['card_style' => 'evil'], ['catalogue_columns' => '12'], ['show_story' => 'yes'], ['support_email' => 'bad'], ['support_phone' => 'bad'], ['hero_title' => str_repeat('a', 121)], ['pickup_map_url' => 'javascript:alert(1)'], ['pickup_map_url' => 'https://example.com/maps'], ['secondary_color' => 'red;evil']] as $invalid) denied(fn() => $repository->saveBranding($invalid, $second), 'Invalid customization rejected atomically');
     $repository->resetBranding($second);
     verify($repository->settings()['hero_title'] === Branding::DEFAULTS['hero_title'] && $repository->settings()['show_story'] === '1', 'Reset restores all website options');
+    $rateLimitRepository = new Store($rateLimitPath);
+    $rateLimitAdmin = $rateLimitRepository->user(1);
+    $rateLimitCustomer = $rateLimitRepository->user(2);
+    $rateLimitRepository->manageCustomerAccess(2, 'deactivate', 'Account review pending', $rateLimitAdmin);
+    $rateLimitRepository->authenticateWithNotice($rateLimitCustomer['email'], 'Customer@123');
+    for ($attempt = 0; $attempt < 19; $attempt++) $rateLimitRepository->authenticateWithNotice($rateLimitCustomer['email'], 'wrong-password');
+    $rateLimitedAttempt = $rateLimitRepository->authenticateWithNotice($rateLimitCustomer['email'], 'Customer@123');
+    verify($rateLimitedAttempt['user'] === null && $rateLimitedAttempt['notice'] === null,
+        'Deactivation notices remain protected by the login rate limit');
     echo "Passed $checks administrator checks.\n";
 } finally {
-    @unlink($path); @unlink($path . '.lock');
+    @unlink($path); @unlink($path . '.lock'); @unlink($rateLimitPath); @unlink($rateLimitPath . '.lock');
 }

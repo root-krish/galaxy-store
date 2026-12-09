@@ -18,11 +18,11 @@ The application creates its local data file and lock on first use. The PHP proce
 
 ## Demo accounts
 
-| Workspace | Email | Password |
-| --- | --- | --- |
-| Customer | customer@sportsgalaxy.local | Customer@123 |
-| Admin | admin@sportsgalaxy.local | Admin@123 |
-| Delivery | delivery@sportsgalaxy.local | Delivery@123 |
+| Workspace | Demo name | Email | Password |
+| --- | --- | --- | --- |
+| Customer | Souvagya | customer@sportsgalaxy.local | Customer@123 |
+| Admin | Krish | admin@sportsgalaxy.local | Admin@123 |
+| Delivery | Ritam | delivery@sportsgalaxy.local | Delivery@123 |
 
 Open **Sign in** and enter the email (user ID) and password from this table manually. Demo credentials and login shortcuts are not displayed on the website. The accounts work only while an administrator has enabled **Demo access** in Store settings. New registrations always create customer accounts.
 
@@ -44,7 +44,7 @@ The dashboard shows actual daily sales, seven days of sales, popular products, l
 
 Delivery partners see assigned jobs in their delivery hub and can also shop using the same account. Their personal purchases appear under My orders. A partner cannot be assigned to deliver their own purchase. Start delivery, then enter the customer's verification code to mark the order delivered. COD becomes paid only after successful delivery. Closed orders cannot be reopened or reassigned.
 
-Try this end to end: place a customer order, sign in as admin and assign Rohan, then sign in as delivery to start the trip. Obtain the code from the customer's order view and complete the handover.
+Try this end to end: place a customer order, sign in as admin and assign Ritam, then sign in as delivery to start the trip. Obtain the code from the customer's order view and complete the handover.
 
 ## Storage and hosting
 

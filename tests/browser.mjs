@@ -132,9 +132,9 @@ try {
   check(await evaluate('!!document.querySelector("[name=action][value=create_delivery_partner]")'), 'Admin can open partner creation');
   check(await evaluate('document.documentElement.scrollWidth <= innerWidth'), 'Partner screen fits mobile');
   await navigate('?page=admin&tab=partners&edit_partner=3');
-  await fill('.partner-editor-form [name=name]', 'Rohan Updated');
+  await fill('.partner-editor-form [name=name]', 'Ritam Updated');
   await submit('.partner-editor-form');
-  check(await evaluate('document.querySelector(".partner-list").textContent.includes("Rohan Updated")'), 'Admin can edit existing partner contact details');
+  check(await evaluate('document.querySelector(".partner-list").textContent.includes("Ritam Updated")'), 'Admin can edit existing partner contact details');
   await navigate('?page=admin&tab=settings');
   check(await evaluate('document.documentElement.scrollWidth <= innerWidth'), 'Store settings fit mobile');
   await fill('[name=hero_title]', 'Get ready for your next match');

@@ -18,18 +18,20 @@ final class Store
         }
     }
 
-    public function categories(): array
+    public function categories(bool $includeHidden = false): array
     {
         $data = $this->read();
-        return $data['categories'];
+        $categories = array_filter($data['categories'], static fn(array $category): bool => $includeHidden || ($category['is_active'] ?? true));
+        return array_values($categories);
     }
 
     public function products(?string $search = null, ?int $categoryId = null): array
     {
         $data = $this->read();
         $needle = mb_strtolower(trim((string) $search));
-        $products = array_filter($data['products'], static function (array $product) use ($needle, $categoryId): bool {
-            if (!$product['is_active']) {
+        $activeCategoryIds = array_map('intval', array_column(array_filter($data['categories'], static fn(array $category): bool => $category['is_active'] ?? true), 'id'));
+        $products = array_filter($data['products'], static function (array $product) use ($needle, $categoryId, $activeCategoryIds): bool {
+            if (!($product['is_active'] ?? true) || !in_array((int) $product['category_id'], $activeCategoryIds, true)) {
                 return false;
             }
             if ($categoryId && (int) $product['category_id'] !== $categoryId) {
@@ -47,10 +49,26 @@ final class Store
         return array_values($products);
     }
 
+    public function catalogProducts(bool $includeHidden = false, ?int $categoryId = null): array
+    {
+        $products = array_filter($this->read()['products'], static fn(array $product): bool =>
+            ($includeHidden || ($product['is_active'] ?? true))
+            && ($categoryId === null || (int) $product['category_id'] === $categoryId));
+        usort($products, static fn(array $a, array $b): int => ((int) ($b['featured'] ?? false) <=> (int) ($a['featured'] ?? false)) ?: strcmp($a['name'], $b['name']));
+        return array_values($products);
+    }
+
     public function product(int $id): ?array
     {
         $data = $this->read();
         return $this->findById($data['products'], $id);
+    }
+
+    public function publicProduct(int $id): ?array
+    {
+        $data = $this->read();
+        $product = $this->findById($data['products'], $id);
+        return $product && $this->catalogProductAvailable($data, $product) ? $product : null;
     }
 
     public function user(int $id): ?array
@@ -61,22 +79,67 @@ final class Store
 
     public function authenticate(string $email, string $password): ?array
     {
-        return $this->write(function (array &$data) use ($email, $password): ?array {
+        return $this->authenticateWithNotice($email, $password)['user'];
+    }
+
+    public function authenticateWithNotice(string $email, string $password): array
+    {
+        return $this->write(function (array &$data) use ($email, $password): array {
             $now = time();
             $limits = array_filter($data['settings']['login_limits'] ?? [], static fn(array $entry): bool => $entry['until'] > $now);
             $keys = [hash('sha256', 'email:' . mb_strtolower(trim($email))), hash('sha256', 'ip:' . ($_SERVER['REMOTE_ADDR'] ?? 'cli'))];
-            foreach ($keys as $key) if (($limits[$key]['count'] ?? 0) >= 20) return null;
+            foreach ($keys as $key) if (($limits[$key]['count'] ?? 0) >= 20) return ['user' => null, 'notice' => null];
             $matched = null;
+            $notice = null;
             foreach ($data['users'] as $user) {
-                if (mb_strtolower($user['email']) === mb_strtolower(trim($email)) && $user['is_active'] && $this->accountAllowed($user, $data)
-                    && password_verify($password, $user['password_hash'])) { $matched = $user; break; }
+                if (mb_strtolower($user['email']) !== mb_strtolower(trim($email)) || !password_verify($password, $user['password_hash'])) continue;
+                if ($user['is_active'] && $this->accountAllowed($user, $data)) {
+                    $matched = $user;
+                } elseif ($user['role'] === 'customer' && !$user['is_active']) {
+                    $reason = trim((string) ($user['account_reason'] ?? ''));
+                    $notice = $reason === ''
+                        ? 'Your customer account is deactivated. Contact the store administrator for help.'
+                        : 'Your customer account is deactivated. Reason: ' . $reason;
+                }
+                break;
             }
             foreach ($keys as $key) {
                 if ($matched) unset($limits[$key]);
                 else $limits[$key] = ['count' => ($limits[$key]['count'] ?? 0) + 1, 'until' => $limits[$key]['until'] ?? $now + 900];
             }
             $data['settings']['login_limits'] = array_slice($limits, -10000, null, true);
-            return $matched;
+            return ['user' => $matched, 'notice' => $matched ? null : $notice];
+        });
+    }
+
+    public function markPickupCollected(int $orderId, array $actor): array
+    {
+        return $this->write(function (array &$data) use ($orderId, $actor): array {
+            $this->requireAdmin($data, $actor);
+            $index = $this->findIndex($data['orders'], $orderId);
+            if ($index === null) throw new RuntimeException('Order not found.');
+            $order =& $data['orders'][$index];
+            if (($order['fulfillment_type'] ?? 'delivery') !== 'store_pickup'
+                || ($order['pickup_status'] ?? 'Not Applicable') !== 'Ready for Pickup'
+                || in_array($order['status'], ['delivered', 'cancelled'], true)) {
+                throw new RuntimeException('This order is not waiting for store pickup.');
+            }
+            if ($order['payment_method'] === 'razorpay' && $order['payment_status'] !== 'paid') {
+                throw new RuntimeException('Verify online payment before handing over the order.');
+            }
+            $order['pickup_status'] = 'Collected';
+            $order['status'] = 'delivered';
+            $order['delivered_at'] = date('Y-m-d H:i:s');
+            $order['updated_at'] = $order['delivered_at'];
+            $order['delivery_events'][] = [
+                'status' => 'delivered',
+                'note' => 'Order collected from the store.',
+                'at' => $order['updated_at'],
+                'actor' => $actor['name'],
+            ];
+            if ($order['payment_method'] === 'cod') $order['payment_status'] = 'paid';
+            $this->notify($data, (int) $order['user_id'], 'order', 'Order ' . $order['number'] . ' collected', 'Your order has been collected from the store.');
+            return $order;
         });
     }
 
@@ -101,7 +164,7 @@ final class Store
         return $this->write(function (array &$data) use ($actor, $productId): bool {
             $index = $this->findIndex($data['users'], (int) $actor['id']);
             $product = $this->findById($data['products'], $productId);
-            if ($index === null || !$data['users'][$index]['is_active'] || !$this->accountAllowed($data['users'][$index], $data) || !$product || !$product['is_active']) throw new RuntimeException('Item or account unavailable.');
+            if ($index === null || !$data['users'][$index]['is_active'] || !$this->accountAllowed($data['users'][$index], $data) || !$product || !$this->catalogProductAvailable($data, $product)) throw new RuntimeException('Item or account unavailable.');
             $list = $data['users'][$index]['wishlist'] ?? [];
             $saved = !in_array($productId, $list, true);
             $data['users'][$index]['wishlist'] = $saved ? [...$list, $productId] : array_values(array_diff($list, [$productId]));
@@ -162,10 +225,14 @@ final class Store
         $name = trim((string) ($attributes['name'] ?? ''));
         $email = mb_strtolower(trim((string) ($attributes['email'] ?? '')));
         $phone = trim((string) ($attributes['phone'] ?? ''));
-        $digits = preg_replace('/[^0-9]/', '', $phone);
-        if (mb_strlen($name) < 2 || mb_strlen($name) > 120 || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190
-            || preg_match('/^\+?[0-9 ()-]{7,30}$/D', $phone) !== 1 || strlen($digits) < 7 || strlen($digits) > 15) {
-            throw new RuntimeException('Enter a name, valid email address, and a valid phone number.');
+        if (preg_match('/^(?=.*[a-zA-Z])[a-zA-Z ]{3,50}$/D', $name) !== 1) {
+            throw new RuntimeException('Enter a name using 3–50 letters and spaces, for example Souvagya.');
+        }
+        if (preg_match('/^[6-9][0-9]{9}$/D', $phone) !== 1) {
+            throw new RuntimeException('Enter a 10-digit Indian mobile number starting with 6–9, for example 9876543210.');
+        }
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 190) {
+            throw new RuntimeException('Enter a valid email address.');
         }
         foreach ($data['users'] as $user) {
             if ((int) $user['id'] !== $excludeId && mb_strtolower($user['email']) === $email) {
@@ -185,6 +252,87 @@ final class Store
             $contact = $this->validatedContact($data, $attributes, (int) $data['users'][$index]['id']);
             $data['users'][$index] = array_replace($data['users'][$index], $contact);
             return $data['users'][$index];
+        });
+    }
+
+    public function changeCustomerPassword(array $attributes, array $actor): array
+    {
+        return $this->write(function (array &$data) use ($attributes, $actor): array {
+            $index = $this->findIndex($data['users'], (int) ($actor['id'] ?? 0));
+            if ($index === null || $data['users'][$index]['role'] !== 'customer' || !$data['users'][$index]['is_active']) {
+                throw new RuntimeException('Only customers can change their own password.');
+            }
+            $current = (string) ($attributes['current_password'] ?? '');
+            $password = (string) ($attributes['password'] ?? '');
+            $confirmation = (string) ($attributes['confirm_password'] ?? $attributes['password_confirmation'] ?? '');
+            if (!password_verify($current, $data['users'][$index]['password_hash'])) {
+                throw new RuntimeException('Enter your current password correctly.');
+            }
+            if ($password !== $confirmation) {
+                throw new RuntimeException('New password and confirmation do not match.');
+            }
+            if (strlen($password) < 8 || strlen($password) > 72) {
+                throw new RuntimeException('Use a new password between 8 and 72 bytes.');
+            }
+            $data['users'][$index]['password_hash'] = password_hash($password, PASSWORD_DEFAULT);
+            $data['users'][$index]['auth_version'] = (int) ($data['users'][$index]['auth_version'] ?? 0) + 1;
+            return $data['users'][$index];
+        });
+    }
+
+    public function requestReturn(int $orderId, array $actor): array
+    {
+        return $this->write(function (array &$data) use ($orderId, $actor): array {
+            $index = $this->findIndex($data['orders'], $orderId);
+            if ($index === null) throw new RuntimeException('Order not found.');
+            $order =& $data['orders'][$index];
+            if ((int) $order['user_id'] !== (int) $actor['id']) {
+                throw new RuntimeException('You can only request returns for your own orders.');
+            }
+            if ($order['status'] !== 'delivered') {
+                throw new RuntimeException('Returns are available only after delivery.');
+            }
+            $deliveredAt = $order['delivered_at'] ?? null;
+            if (!$deliveredAt) {
+                foreach (array_reverse($order['delivery_events'] ?? []) as $event) {
+                    if (($event['status'] ?? '') === 'delivered') {
+                        $deliveredAt = $event['at'] ?? null;
+                        break;
+                    }
+                }
+            }
+            if (!$deliveredAt) throw new RuntimeException('The delivery date is unavailable.');
+            $elapsed = time() - strtotime((string) $deliveredAt);
+            if ($elapsed < 0 || $elapsed > 7 * 24 * 60 * 60) {
+                throw new RuntimeException('The 7-day return window for this order has expired.');
+            }
+            if (($order['return_status'] ?? 'None') !== 'None') {
+                throw new RuntimeException('A return request has already been submitted.');
+            }
+            $order['return_status'] = 'Requested';
+            $order['updated_at'] = date('Y-m-d H:i:s');
+            $this->notify($data, null, 'return', 'Return requested for ' . $order['number'], 'A customer requested a return within the 7-day window.');
+            return $order;
+        });
+    }
+
+    public function updateReturnStatus(int $orderId, string $status, array $actor): array
+    {
+        return $this->write(function (array &$data) use ($orderId, $status, $actor): array {
+            $this->requireAdmin($data, $actor);
+            if (!in_array($status, ['Approved', 'Rejected'], true)) {
+                throw new RuntimeException('Choose Approved or Rejected.');
+            }
+            $index = $this->findIndex($data['orders'], $orderId);
+            if ($index === null) throw new RuntimeException('Order not found.');
+            $order =& $data['orders'][$index];
+            if (($order['return_status'] ?? 'None') !== 'Requested') {
+                throw new RuntimeException('This order has no pending return request.');
+            }
+            $order['return_status'] = $status;
+            $order['updated_at'] = date('Y-m-d H:i:s');
+            $this->notify($data, (int) $order['user_id'], 'return', 'Return ' . strtolower($status), 'Your return request for ' . $order['number'] . ' was ' . strtolower($status) . '.');
+            return $order;
         });
     }
 
@@ -241,14 +389,17 @@ final class Store
         });
     }
 
-    public function quote(array $cart, string $coupon = ''): array
+    public function quote(array $cart, string $coupon = '', string $fulfillmentType = 'delivery'): array
     {
         $data = $this->read();
-        return $this->calculateTotals($data, $this->buildCart($data, $cart)['subtotal'], $coupon);
+        return $this->calculateTotals($data, $this->buildCart($data, $cart)['subtotal'], $coupon, $fulfillmentType);
     }
 
-    private function calculateTotals(array $data, float $subtotal, string $coupon): array
+    private function calculateTotals(array $data, float $subtotal, string $coupon, string $fulfillmentType = 'delivery'): array
     {
+        if (!in_array($fulfillmentType, ['delivery', 'store_pickup'], true)) {
+            throw new RuntimeException('Choose home delivery or collect from store.');
+        }
         $coupon = mb_strtoupper(trim($coupon));
         if ($coupon !== '' && $coupon !== 'GALAXY10') {
             throw new RuntimeException('That offer code is not available. Try GALAXY10.');
@@ -257,12 +408,14 @@ final class Store
         $taxable = max(0, $subtotal - $discount);
         $taxRate = (float) $data['settings']['tax_rate'];
         $tax = round($taxable * $taxRate / 100, 2);
-        $shipping = $subtotal === 0.0 || $taxable >= (float) $data['settings']['free_shipping_at'] ? 0.0 : (float) $data['settings']['shipping_fee'];
+        $shipping = $fulfillmentType === 'store_pickup' || $subtotal === 0.0
+            || $taxable >= (float) $data['settings']['free_shipping_at'] ? 0.0 : (float) $data['settings']['shipping_fee'];
         return ['subtotal' => $subtotal, 'discount' => $discount, 'tax_rate' => $taxRate,
             'tax' => $tax, 'shipping' => $shipping, 'grand_total' => round($taxable + $tax + $shipping, 2),
             'discount_name' => $discount > 0 ? 'GALAXY10 (10% off)' : null,
             'shipping_fee' => (float) $data['settings']['shipping_fee'],
-            'free_shipping_at' => (float) $data['settings']['free_shipping_at']];
+            'free_shipping_at' => (float) $data['settings']['free_shipping_at'],
+            'fulfillment_type' => $fulfillmentType];
     }
 
     public function cartDetails(array $cart): array
@@ -278,6 +431,25 @@ final class Store
             if (!$user || !in_array($user['role'], ['customer', 'delivery'], true) || !$user['is_active'] || !empty($user['deleted_at'])) {
                 throw new RuntimeException('A customer or delivery partner account is required to place an order.');
             }
+            $recipient = trim((string) ($checkout['recipient'] ?? ''));
+            $phone = trim((string) ($checkout['phone'] ?? ''));
+            $fulfillmentType = ($checkout['fulfillment_type'] ?? 'delivery') === 'store_pickup' ? 'store_pickup' : 'delivery';
+            $postalCode = trim((string) ($checkout['postal_code'] ?? ''));
+            if (preg_match('/^(?=.*[a-zA-Z])[a-zA-Z ]{3,50}$/D', $recipient) !== 1) {
+                throw new RuntimeException('Enter a name using 3–50 letters and spaces, for example Souvagya.');
+            }
+            if (preg_match('/^[6-9][0-9]{9}$/D', $phone) !== 1) {
+                throw new RuntimeException('Enter a 10-digit Indian mobile number starting with 6–9, for example 9876543210.');
+            }
+            if ($fulfillmentType === 'delivery') {
+                if (preg_match('/^[1-9][0-9]{5}$/D', $postalCode) !== 1) {
+                    throw new RuntimeException('Enter a valid 6-digit PIN code.');
+                }
+                $serviceable = array_filter($data['serviceable_pincodes'] ?? [], static fn(array $entry): bool => $entry['status'] === 'active');
+                if (!in_array($postalCode, array_column($serviceable, 'pincode'), true)) {
+                    throw new RuntimeException('Delivery is not available for PIN code ' . $postalCode . '. Choose Collect from Store instead.');
+                }
+            }
             $cartData = $this->buildCart($data, $cart);
             if (count($cartData['items']) !== count($cart)) {
                 throw new RuntimeException('Some cart items are unavailable. Update your cart and try again.');
@@ -292,7 +464,7 @@ final class Store
                 }
             }
 
-            $totals = $this->calculateTotals($data, $cartData['subtotal'], (string) ($checkout['coupon'] ?? ''));
+            $totals = $this->calculateTotals($data, $cartData['subtotal'], (string) ($checkout['coupon'] ?? ''), $fulfillmentType);
             ['discount' => $discount, 'discount_name' => $discountName, 'tax_rate' => $taxRate,
                 'tax' => $tax, 'shipping' => $shipping, 'grand_total' => $grandTotal] = $totals;
             $orderId = $this->nextId($data['orders']);
@@ -335,9 +507,11 @@ final class Store
             $address = [
                 'recipient' => trim((string) $checkout['recipient']),
                 'phone' => trim((string) $checkout['phone']),
-                'line1' => trim((string) $checkout['address']),
-                'city' => trim((string) $checkout['city']),
-                'postal_code' => trim((string) $checkout['postal_code']),
+                'line1' => $fulfillmentType === 'store_pickup'
+                    ? (string) ($data['settings']['pickup_address'] ?? 'Sports Galaxy Store, Kolkata')
+                    : trim((string) ($checkout['address'] ?? '')),
+                'city' => $fulfillmentType === 'store_pickup' ? '' : trim((string) ($checkout['city'] ?? '')),
+                'postal_code' => $fulfillmentType === 'store_pickup' ? '' : $postalCode,
             ];
             $paymentMethod = in_array($checkout['payment_method'] ?? 'cod', ['cod', 'upi', 'card', 'razorpay'], true) ? ($checkout['payment_method'] ?? 'cod') : 'cod';
             if (in_array($paymentMethod, ['upi', 'card'], true) && ($data['settings']['demo_access'] ?? '1') !== '1') throw new RuntimeException('Demo payments are disabled.');
@@ -364,6 +538,10 @@ final class Store
                 'payment_status' => in_array($paymentMethod, ['cod', 'razorpay'], true) ? 'pending' : 'paid',
                 'status' => 'placed',
                 'cancellation_reason' => null,
+                'delivered_at' => null,
+                'return_status' => 'None',
+                'fulfillment_type' => $fulfillmentType,
+                'pickup_status' => $fulfillmentType === 'store_pickup' ? 'Ready for Pickup' : 'Not Applicable',
                 'delivery_partner_id' => null,
                 'delivery_events' => [[
                     'status' => 'placed',
@@ -425,6 +603,9 @@ final class Store
                 throw new RuntimeException('The order or delivery partner could not be found.');
             }
             $order =& $data['orders'][$orderIndex];
+            if (($order['fulfillment_type'] ?? 'delivery') !== 'delivery') {
+                throw new RuntimeException('Store pickup orders cannot be assigned to a delivery partner.');
+            }
             if ($order['payment_method'] === 'razorpay' && $order['payment_status'] !== 'paid') throw new RuntimeException('Verify online payment before fulfillment.');
             if (!in_array($order['status'], ['placed', 'confirmed', 'packed', 'assigned'], true)) {
                 throw new RuntimeException('Only open orders awaiting dispatch can be assigned.');
@@ -471,6 +652,9 @@ final class Store
             }
             if ($order['status'] === 'delivered' || $order['status'] === 'cancelled') {
                 throw new RuntimeException('This order is already closed.');
+            }
+            if (($order['fulfillment_type'] ?? 'delivery') === 'store_pickup' && $status === 'delivered') {
+                throw new RuntimeException('Mark this order as collected from the store instead.');
             }
             if ($status !== 'cancelled' && $order['payment_method'] === 'razorpay' && $order['payment_status'] !== 'paid') throw new RuntimeException('Verify online payment before fulfillment.');
             $transitions = [
@@ -521,6 +705,10 @@ final class Store
             if ($status === 'delivered' && $order['payment_method'] === 'cod') {
                 $order['payment_status'] = 'paid';
             }
+            if ($status === 'delivered') {
+                $order['delivered_at'] = $order['delivered_at'] ?? $order['updated_at'];
+                $order['return_status'] = $order['return_status'] ?? 'None';
+            }
             $order['delivery_events'][] = [
                 'status' => $status,
                 'note' => trim($note) !== '' ? trim($note) : $this->defaultStatusNote($status),
@@ -548,14 +736,17 @@ final class Store
                     throw new RuntimeException('Enter valid non-negative prices and whole stock quantities.');
                 }
             }
-            if (!$this->findById($data['categories'], (int) ($attributes['category_id'] ?? 0))) {
+            $id = (int) ($attributes['id'] ?? 0);
+            $existingProduct = $id ? $this->findById($data['products'], $id) : null;
+            $categoryId = (int) ($attributes['category_id'] ?? 0);
+            $category = $this->findById($data['categories'], $categoryId);
+            if (!$category || (!(bool) ($category['is_active'] ?? true)
+                && (int) ($existingProduct['category_id'] ?? 0) !== $categoryId)) {
                 throw new RuntimeException('Choose a valid product category.');
             }
             if (!empty($attributes['restock_date'])) {
                 $this->validateDate((string) $attributes['restock_date']);
             }
-            $id = (int) ($attributes['id'] ?? 0);
-            $existingProduct = $id ? $this->findById($data['products'], $id) : null;
             $imagePath = array_key_exists('image_path', $attributes) ? $attributes['image_path'] : ($existingProduct['image_path'] ?? null);
             if ($imagePath !== null && (!is_string($imagePath) || !ImageUploads::isValidName($imagePath))) {
                 throw new RuntimeException('Choose a valid uploaded product photo.');
@@ -575,7 +766,9 @@ final class Store
                 'visual' => $this->validatedIcon($attributes['visual'] ?? '⚽'),
                 'image_path' => $imagePath,
                 'featured' => isset($attributes['featured']),
-                'is_active' => true,
+                'is_active' => (bool) ($existingProduct['is_active'] ?? true),
+                'archived_at' => $existingProduct['archived_at'] ?? null,
+                'archive_reason' => $existingProduct['archive_reason'] ?? '',
             ];
 
             foreach ($data['products'] as $existing) {
@@ -734,11 +927,21 @@ final class Store
         }
         $monthlyCost = 0.0;
         $salesByProduct = [];
+        $salesByCategory = [];
+        $orderStatusDistribution = [];
         foreach ($monthOrders as $order) {
+            $status = (string) $order['status'];
+            $orderStatusDistribution[$status] = ($orderStatusDistribution[$status] ?? 0) + 1;
             foreach ($order['lines'] as $line) {
                 $monthlyCost += $line['unit_cost'] * $line['quantity'];
                 $key = $line['name'];
                 $salesByProduct[$key] = ($salesByProduct[$key] ?? 0) + $line['quantity'];
+                $product = $this->findById($data['products'], (int) $line['product_id']);
+                if ($product) {
+                    $category = $this->findById($data['categories'], (int) $product['category_id']);
+                    $categoryName = $category['name'] ?? 'Uncategorised';
+                    $salesByCategory[$categoryName] = ($salesByCategory[$categoryName] ?? 0) + (float) $line['line_total'];
+                }
             }
         }
         $monthlyExpenses = array_sum(array_map(static fn(array $expense): float => str_starts_with($expense['date'], $month) ? (float) $expense['amount'] : 0.0, $data['expenses']));
@@ -757,6 +960,8 @@ final class Store
             'weekly_revenue' => $weeklyRevenue,
             'low_stock' => $lowStock,
             'top_products' => array_slice($salesByProduct, 0, 5, true),
+            'sales_by_category' => $salesByCategory,
+            'order_status_distribution' => $orderStatusDistribution,
             'orders' => $eligible,
         ];
     }
@@ -776,7 +981,7 @@ final class Store
         foreach ($cart as $productId => $quantity) {
             $product = $this->findById($data['products'], (int) $productId);
             $quantity = max(0, (int) $quantity);
-            if (!$product || !$product['is_active'] || $quantity === 0) {
+            if (!$product || !$this->catalogProductAvailable($data, $product) || $quantity === 0) {
                 continue;
             }
             $lineTotal = round($quantity * (float) $product['price'], 2);
@@ -788,6 +993,15 @@ final class Store
             $subtotal += $lineTotal;
         }
         return ['items' => $items, 'subtotal' => round($subtotal, 2)];
+    }
+
+    private function catalogProductAvailable(array $data, array $product): bool
+    {
+        if (!($product['is_active'] ?? true)) return false;
+        foreach ($data['categories'] as $category) {
+            if ((int) $category['id'] === (int) $product['category_id']) return (bool) ($category['is_active'] ?? true);
+        }
+        return false;
     }
 
     private function notify(array &$data, ?int $userId, string $type, string $title, string $body): void
@@ -876,9 +1090,45 @@ final class Store
             }
             $data = $raw === '' ? $this->seed() : json_decode($raw, true, 512, JSON_THROW_ON_ERROR);
             $migrated = false;
+            if (!isset($data['serviceable_pincodes'])) {
+                $now = date('Y-m-d H:i:s');
+                $data['serviceable_pincodes'] = [
+                    ['id' => 1, 'pincode' => '700001', 'status' => 'active', 'created_at' => $now, 'updated_at' => $now],
+                    ['id' => 2, 'pincode' => '700029', 'status' => 'active', 'created_at' => $now, 'updated_at' => $now],
+                ];
+                $migrated = true;
+            }
+            if (!isset($data['catalog_events'])) {
+                $data['catalog_events'] = [];
+                $migrated = true;
+            }
             foreach ($data['orders'] as &$order) {
                 if (!isset($order['delivery_code'])) {
                     $order['delivery_code'] = (string) random_int(100000, 999999);
+                    $migrated = true;
+                }
+                if (!array_key_exists('delivered_at', $order)) {
+                    $order['delivered_at'] = null;
+                    if ($order['status'] === 'delivered') {
+                        foreach (array_reverse($order['delivery_events'] ?? []) as $event) {
+                            if (($event['status'] ?? '') === 'delivered') {
+                                $order['delivered_at'] = $event['at'] ?? null;
+                                break;
+                            }
+                        }
+                    }
+                    $migrated = true;
+                }
+                if (!isset($order['return_status'])) {
+                    $order['return_status'] = 'None';
+                    $migrated = true;
+                }
+                if (!isset($order['fulfillment_type'])) {
+                    $order['fulfillment_type'] = 'delivery';
+                    $migrated = true;
+                }
+                if (!isset($order['pickup_status'])) {
+                    $order['pickup_status'] = 'Not Applicable';
                     $migrated = true;
                 }
             }
@@ -913,6 +1163,10 @@ final class Store
                 'shipping_fee' => 79,
                 'free_shipping_at' => 999,
             ],
+            'serviceable_pincodes' => [
+                ['id' => 1, 'pincode' => '700001', 'status' => 'active', 'created_at' => $now, 'updated_at' => $now],
+                ['id' => 2, 'pincode' => '700029', 'status' => 'active', 'created_at' => $now, 'updated_at' => $now],
+            ],
             'categories' => [
                 ['id' => 1, 'name' => 'Team Sports', 'icon' => '⚽', 'color' => 'lime'],
                 ['id' => 2, 'name' => 'Cricket', 'icon' => '🏏', 'color' => 'violet'],
@@ -921,9 +1175,9 @@ final class Store
                 ['id' => 5, 'name' => 'Outdoor', 'icon' => '🚴', 'color' => 'pink'],
             ],
             'users' => [
-                ['id' => 1, 'name' => 'Aarav Mehta', 'email' => 'admin@sportsgalaxy.local', 'phone' => '+91 98765 40001', 'role' => 'admin', 'password_hash' => password_hash('Admin@123', PASSWORD_DEFAULT), 'is_active' => true, 'created_at' => $now],
-                ['id' => 2, 'name' => 'Ananya Roy', 'email' => 'customer@sportsgalaxy.local', 'phone' => '+91 98765 40002', 'role' => 'customer', 'password_hash' => password_hash('Customer@123', PASSWORD_DEFAULT), 'is_active' => true, 'created_at' => $now],
-                ['id' => 3, 'name' => 'Rohan Das', 'email' => 'delivery@sportsgalaxy.local', 'phone' => '+91 98765 40003', 'role' => 'delivery', 'password_hash' => password_hash('Delivery@123', PASSWORD_DEFAULT), 'is_active' => true, 'created_at' => $now],
+                ['id' => 1, 'name' => 'Krish', 'email' => 'admin@sportsgalaxy.local', 'phone' => '+91 98765 40001', 'role' => 'admin', 'password_hash' => password_hash('Admin@123', PASSWORD_DEFAULT), 'is_active' => true, 'created_at' => $now],
+                ['id' => 2, 'name' => 'Souvagya', 'email' => 'customer@sportsgalaxy.local', 'phone' => '+91 98765 40002', 'role' => 'customer', 'password_hash' => password_hash('Customer@123', PASSWORD_DEFAULT), 'is_active' => true, 'created_at' => $now],
+                ['id' => 3, 'name' => 'Ritam', 'email' => 'delivery@sportsgalaxy.local', 'phone' => '+91 98765 40003', 'role' => 'delivery', 'password_hash' => password_hash('Delivery@123', PASSWORD_DEFAULT), 'is_active' => true, 'created_at' => $now],
             ],
             'products' => [
                 ['id' => 1, 'sku' => 'SG-FB-001', 'name' => 'Astro Vision Football', 'brand' => 'NIVIA', 'category_id' => 1, 'description' => 'Match-ready hand-stitched football with a durable PU cover.', 'price' => 1299, 'cost' => 650, 'stock' => 14, 'min_stock' => 5, 'restock_date' => null, 'visual' => '⚽', 'featured' => true, 'is_active' => true],
@@ -942,47 +1196,50 @@ final class Store
             'orders' => [
                 [
                     'id' => 1, 'number' => 'SG-' . date('Ymd', strtotime('-2 days')) . '-0001', 'tracking_code' => 'TRK' . date('ymd', strtotime('-2 days')) . '00001',
-                    'user_id' => 2, 'customer_name' => 'Ananya Roy', 'customer_email' => 'customer@sportsgalaxy.local',
-                    'address' => ['recipient' => 'Ananya Roy', 'phone' => '+91 98765 40002', 'line1' => '18 Lake View Road', 'city' => 'Kolkata', 'postal_code' => '700029'],
+                    'user_id' => 2, 'customer_name' => 'Souvagya', 'customer_email' => 'customer@sportsgalaxy.local',
+                    'address' => ['recipient' => 'Souvagya', 'phone' => '+91 98765 40002', 'line1' => '18 Lake View Road', 'city' => 'Kolkata', 'postal_code' => '700029'],
                     'lines' => [
                         ['product_id' => 1, 'sku' => 'SG-FB-001', 'name' => 'Astro Vision Football', 'brand' => 'NIVIA', 'visual' => '⚽', 'unit_price' => 1299, 'unit_cost' => 650, 'quantity' => 1, 'line_total' => 1299],
                         ['product_id' => 6, 'sku' => 'SG-FN-011', 'name' => 'Pulse Flex Yoga Mat', 'brand' => 'CULT', 'visual' => '🧘', 'unit_price' => 899, 'unit_cost' => 390, 'quantity' => 1, 'line_total' => 899],
                     ],
                     'subtotal' => 2198, 'discount' => 219.8, 'discount_name' => 'GALAXY10 (10% off)', 'tax_rate' => 5, 'tax' => 98.91, 'shipping' => 0, 'grand_total' => 2077.11,
                     'payment_method' => 'upi', 'payment_status' => 'paid', 'status' => 'delivered', 'delivery_partner_id' => 3,
+                    'delivered_at' => $yesterday, 'return_status' => 'None',
                     'delivery_events' => [
                         ['status' => 'placed', 'note' => 'Order received and queued for confirmation.', 'at' => $twoDaysAgo, 'actor' => 'Sports Galaxy'],
-                        ['status' => 'packed', 'note' => 'Your sports essentials are packed and ready to dispatch.', 'at' => date('Y-m-d H:i:s', strtotime('-2 days 18:00')), 'actor' => 'Aarav Mehta'],
-                        ['status' => 'out_for_delivery', 'note' => 'Your delivery partner is on the way.', 'at' => date('Y-m-d H:i:s', strtotime('-1 day 09:10')), 'actor' => 'Rohan Das'],
-                        ['status' => 'delivered', 'note' => 'Order delivered successfully. Enjoy the game!', 'at' => $yesterday, 'actor' => 'Rohan Das'],
+                        ['status' => 'packed', 'note' => 'Your sports essentials are packed and ready to dispatch.', 'at' => date('Y-m-d H:i:s', strtotime('-2 days 18:00')), 'actor' => 'Krish'],
+                        ['status' => 'out_for_delivery', 'note' => 'Your delivery partner is on the way.', 'at' => date('Y-m-d H:i:s', strtotime('-1 day 09:10')), 'actor' => 'Ritam'],
+                        ['status' => 'delivered', 'note' => 'Order delivered successfully. Enjoy the game!', 'at' => $yesterday, 'actor' => 'Ritam'],
                     ],
                     'created_at' => $twoDaysAgo, 'updated_at' => $yesterday,
                 ],
                 [
                     'id' => 2, 'number' => 'SG-' . date('Ymd') . '-0002', 'tracking_code' => 'TRK' . date('ymd') . '00002',
-                    'user_id' => 2, 'customer_name' => 'Ananya Roy', 'customer_email' => 'customer@sportsgalaxy.local',
-                    'address' => ['recipient' => 'Ananya Roy', 'phone' => '+91 98765 40002', 'line1' => '18 Lake View Road', 'city' => 'Kolkata', 'postal_code' => '700029'],
+                    'user_id' => 2, 'customer_name' => 'Souvagya', 'customer_email' => 'customer@sportsgalaxy.local',
+                    'address' => ['recipient' => 'Souvagya', 'phone' => '+91 98765 40002', 'line1' => '18 Lake View Road', 'city' => 'Kolkata', 'postal_code' => '700029'],
                     'lines' => [
                         ['product_id' => 5, 'sku' => 'SG-RC-006', 'name' => 'Velocity 700 Racket', 'brand' => 'YONEX', 'visual' => '🏸', 'unit_price' => 2499, 'unit_cost' => 1250, 'quantity' => 1, 'line_total' => 2499],
                     ],
                     'subtotal' => 2499, 'discount' => 0, 'discount_name' => null, 'tax_rate' => 5, 'tax' => 124.95, 'shipping' => 0, 'grand_total' => 2623.95,
                     'payment_method' => 'cod', 'payment_status' => 'pending', 'status' => 'assigned', 'delivery_partner_id' => 3,
+                    'delivered_at' => null, 'return_status' => 'None',
                     'delivery_events' => [
                         ['status' => 'placed', 'note' => 'Order received and queued for confirmation.', 'at' => date('Y-m-d H:i:s', strtotime('today 08:45')), 'actor' => 'Sports Galaxy'],
-                        ['status' => 'assigned', 'note' => 'Assigned to Rohan Das for delivery.', 'at' => date('Y-m-d H:i:s', strtotime('today 10:20')), 'actor' => 'Aarav Mehta'],
+                        ['status' => 'assigned', 'note' => 'Assigned to Ritam for delivery.', 'at' => date('Y-m-d H:i:s', strtotime('today 10:20')), 'actor' => 'Krish'],
                     ],
                     'created_at' => date('Y-m-d H:i:s', strtotime('today 08:45')), 'updated_at' => date('Y-m-d H:i:s', strtotime('today 10:20')),
                 ],
             ],
             'incomes' => [],
             'expenses' => [
-                ['id' => 1, 'date' => date('Y-m-d', strtotime('first day of this month')), 'category' => 'Store operations', 'description' => 'Monthly hosting and utilities', 'amount' => 2400, 'recorded_by' => 'Aarav Mehta', 'created_at' => $now],
-                ['id' => 2, 'date' => date('Y-m-d', strtotime('-3 days')), 'category' => 'Delivery', 'description' => 'Local delivery fuel allowance', 'amount' => 680, 'recorded_by' => 'Aarav Mehta', 'created_at' => $now],
+                ['id' => 1, 'date' => date('Y-m-d', strtotime('first day of this month')), 'category' => 'Store operations', 'description' => 'Monthly hosting and utilities', 'amount' => 2400, 'recorded_by' => 'Krish', 'created_at' => $now],
+                ['id' => 2, 'date' => date('Y-m-d', strtotime('-3 days')), 'category' => 'Delivery', 'description' => 'Local delivery fuel allowance', 'amount' => 680, 'recorded_by' => 'Krish', 'created_at' => $now],
             ],
             'inventory_movements' => [],
+            'catalog_events' => [],
             'notifications' => [
                 ['id' => 1, 'user_id' => null, 'type' => 'low_stock', 'title' => '3 products need attention', 'body' => 'Prolite Bat, Swift Run X Trainers and Impact Boxing Gloves are below their set threshold.', 'created_at' => $now],
-                ['id' => 2, 'user_id' => 2, 'type' => 'delivery', 'title' => 'Racket delivery assigned', 'body' => 'Rohan will bring SG-' . date('Ymd') . '-0002 to you today.', 'created_at' => $now],
+                ['id' => 2, 'user_id' => 2, 'type' => 'delivery', 'title' => 'Racket delivery assigned', 'body' => 'Ritam will bring SG-' . date('Ymd') . '-0002 to you today.', 'created_at' => $now],
             ],
         ];
     }

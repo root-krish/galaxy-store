@@ -36,6 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     verify_csrf();
     $action = (string) ($_POST['action'] ?? '');
     $uploadedImage = null;
+    $heroOrbitUploads = [];
 
     try {
         switch ($action) {
@@ -58,6 +59,64 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     fputcsv($out, $row, ',', '"', '');
                 }
                 fclose($out); exit;
+            case 'export_customer':
+                require_role('admin');
+                $customer = store()->customerDirectoryRecord((int) ($_POST['customer_id'] ?? 0));
+                if (!$customer) throw new RuntimeException('Customer account not found.');
+                header('Content-Type: text/csv; charset=utf-8');
+                header('Content-Disposition: attachment; filename="customer-' . $customer['id'] . '.csv"');
+                $out = fopen('php://output', 'w'); fwrite($out, "\xEF\xBB\xBF");
+                fputcsv($out, ['User ID', 'Name', 'Email', 'Phone', 'Account status', 'Total orders', 'Address recipient', 'Address phone', 'Street', 'City', 'Postal code', 'Last order', 'Last order number'], ',', '"', '');
+                $addresses = $customer['addresses'] ?: [[
+                    'recipient' => '', 'phone' => '', 'street' => '', 'city' => '', 'postal_code' => '',
+                    'last_order_at' => '', 'order_number' => '',
+                ]];
+                foreach ($addresses as $address) {
+                    $row = [$customer['id'], $customer['name'], $customer['email'], $customer['phone'], $customer['is_active'] ? 'Active' : 'Deactivated', $customer['total_orders'],
+                        $address['recipient'], $address['phone'], $address['street'], $address['city'], $address['postal_code'], $address['last_order_at'], $address['order_number']];
+                    $row = array_map(static fn($value) => preg_match('/^[\s]*[=+@-]/u', (string) $value) ? "'" . $value : $value, $row);
+                    fputcsv($out, $row, ',', '"', '');
+                }
+                fclose($out); exit;
+            case 'export_customers':
+                require_role('admin');
+                $customers = store()->customerDirectory();
+                if (($_POST['export_all'] ?? '') !== '1') {
+                    $rawIds = $_POST['customer_ids'] ?? [];
+                    if (!is_array($rawIds) || $rawIds === []) throw new RuntimeException('Select at least one customer to export.');
+                    $customerIds = [];
+                    foreach ($rawIds as $rawId) {
+                        $customerId = filter_var($rawId, FILTER_VALIDATE_INT);
+                        if ($customerId === false || $customerId < 1 || in_array($customerId, $customerIds, true)) {
+                            throw new RuntimeException('Choose valid customer accounts to export.');
+                        }
+                        $customerIds[] = $customerId;
+                    }
+                    $customers = array_values(array_filter($customers, static fn(array $customer): bool => in_array($customer['id'], $customerIds, true)));
+                    if (count($customers) !== count($customerIds)) throw new RuntimeException('One or more selected customer accounts were not found.');
+                }
+                header('Content-Type: text/csv; charset=utf-8');
+                header('Content-Disposition: attachment; filename="' . (($_POST['export_all'] ?? '') === '1' ? 'customers.csv' : 'selected-customers.csv') . '"');
+                $out = fopen('php://output', 'w'); fwrite($out, "\xEF\xBB\xBF");
+                fputcsv($out, ['User ID', 'Name', 'Email', 'Phone', 'Account status', 'Total orders', 'Address recipient', 'Address phone', 'Street', 'City', 'Postal code', 'Last order', 'Last order number'], ',', '"', '');
+                foreach ($customers as $customer) {
+                    $addresses = $customer['addresses'] ?: [[
+                        'recipient' => '', 'phone' => '', 'street' => '', 'city' => '', 'postal_code' => '',
+                        'last_order_at' => '', 'order_number' => '',
+                    ]];
+                    foreach ($addresses as $address) {
+                        $row = [$customer['id'], $customer['name'], $customer['email'], $customer['phone'], $customer['is_active'] ? 'Active' : 'Deactivated',
+                            $customer['total_orders'], $address['recipient'], $address['phone'], $address['street'], $address['city'], $address['postal_code'], $address['last_order_at'], $address['order_number']];
+                        $row = array_map(static fn($value) => preg_match('/^[\s]*[=+@-]/u', (string) $value) ? "'" . $value : $value, $row);
+                        fputcsv($out, $row, ',', '"', '');
+                    }
+                }
+                fclose($out); exit;
+            case 'manage_customer_access':
+                $actor = require_role('admin');
+                $customer = store()->manageCustomerAccess((int) ($_POST['customer_id'] ?? 0), (string) ($_POST['operation'] ?? ''), (string) ($_POST['reason'] ?? ''), $actor);
+                flash('success', $customer['name'] . '’s account is now ' . ($customer['is_active'] ? 'active.' : 'deactivated.'));
+                redirect('admin', ['tab' => 'customers']);
             case 'wishlist':
                 $saved = store()->toggleWishlist(require_login(), (int) ($_POST['product_id'] ?? 0));
                 if (($_SERVER['HTTP_ACCEPT'] ?? '') === 'application/json') json_response(['saved' => $saved]);
@@ -99,8 +158,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 post_return_page('cart');
 
             case 'login':
-                $user = store()->authenticate((string) ($_POST['email'] ?? ''), (string) ($_POST['password'] ?? ''));
+                $email = (string) ($_POST['email'] ?? '');
+                $password = (string) ($_POST['password'] ?? '');
+                $authentication = store()->authenticateWithNotice($email, $password);
+                $user = $authentication['user'];
                 if (!$user) {
+                    $deactivatedNotice = $authentication['notice'];
+                    if ($deactivatedNotice !== null) throw new RuntimeException($deactivatedNotice);
                     throw new RuntimeException('We could not match that email and password.');
                 }
                 login_user($user);
@@ -120,8 +184,11 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 $email = trim((string) ($_POST['email'] ?? ''));
                 $phone = trim((string) ($_POST['phone'] ?? ''));
                 $password = (string) ($_POST['password'] ?? '');
-                if (mb_strlen($name) < 2 || !filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($phone) < 7 || mb_strlen($password) < 8) {
-                    throw new RuntimeException('Please complete every field with a valid email and an 8-character password.');
+                if (preg_match('/^[a-zA-Z\s]{3,50}$/D', $name) !== 1
+                    || !filter_var($email, FILTER_VALIDATE_EMAIL)
+                    || preg_match('/^[6-9][0-9]{9}$/D', $phone) !== 1
+                    || mb_strlen($password) < 8) {
+                    throw new RuntimeException('Use an alphabetic name, a valid 10-digit Indian mobile number, and an 8-character password.');
                 }
                 $user = store()->register(compact('name', 'email', 'phone', 'password'));
                 login_user($user);
@@ -135,15 +202,17 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             case 'checkout':
                 $user = require_shopper();
-                foreach (['recipient', 'phone', 'address', 'city', 'postal_code'] as $field) {
+                $fulfillmentType = ($_POST['fulfillment_type'] ?? 'delivery') === 'store_pickup' ? 'store_pickup' : 'delivery';
+                $requiredFields = $fulfillmentType === 'store_pickup' ? ['recipient', 'phone'] : ['recipient', 'phone', 'address', 'city', 'postal_code'];
+                foreach ($requiredFields as $field) {
                     if (trim((string) ($_POST[$field] ?? '')) === '') {
                         throw new RuntimeException('Please complete the delivery details before placing your order.');
                     }
                 }
-                if (!preg_match('/^\d{6}$/', (string) $_POST['postal_code'])) {
+                if ($fulfillmentType === 'delivery' && !preg_match('/^[1-9][0-9]{5}$/', (string) $_POST['postal_code'])) {
                     throw new RuntimeException('Please enter a valid 6-digit PIN code.');
                 }
-                $order = store()->createOrder($user, cart(), $_POST);
+                $order = store()->createOrder($user, cart(), array_replace($_POST, ['fulfillment_type' => $fulfillmentType]));
                 set_cart([]);
                 $_SESSION['last_order_id'] = $order['id'];
                 flash('success', 'Order ' . $order['number'] . ' is confirmed. Your receipt is ready.');
@@ -196,6 +265,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 flash('success', $product['name'] . ' has been saved to the catalog.');
                 post_return_page('admin');
 
+            case 'manage_catalog_item':
+                $actor = require_role('admin');
+                $type = (string) ($_POST['item_type'] ?? '');
+                $operation = (string) ($_POST['operation'] ?? '');
+                $item = store()->manageCatalogItem($type, (int) ($_POST['item_id'] ?? 0), $operation, (string) ($_POST['reason'] ?? ''), $actor);
+                $message = match ($operation) {
+                    'hide' => $item['name'] . ' is now hidden from the storefront.',
+                    'unhide' => $item['name'] . ' is visible in the storefront again.',
+                    'permanent_delete' => $item['name'] . ' was permanently deleted.',
+                };
+                flash('success', $message);
+                redirect('admin', ['tab' => $type === 'category' ? 'categories' : 'products']);
+
             case 'adjust_stock':
                 $actor = require_role('admin');
                 $delta = (int) ($_POST['delta'] ?? 0);
@@ -216,6 +298,42 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 store()->saveCategory($attributes, $actor);
                 flash('success', 'Category saved. You can now add gear to this category.');
                 redirect('admin', ['tab' => 'categories']);
+
+            case 'save_serviceable_pincode':
+                $actor = require_role('admin');
+                store()->saveServiceablePincode($_POST, $actor);
+                flash('success', 'Delivery PIN code saved.');
+                redirect('admin', ['tab' => 'settings']);
+
+            case 'toggle_serviceable_pincode':
+                $actor = require_role('admin');
+                store()->togglePincode((string) ($_POST['pincode'] ?? ''), $actor);
+                flash('success', 'Delivery PIN code status updated.');
+                redirect('admin', ['tab' => 'settings']);
+
+            case 'remove_serviceable_pincode':
+                $actor = require_role('admin');
+                store()->removePincode((string) ($_POST['pincode'] ?? ''), $actor);
+                flash('success', 'Delivery PIN code removed.');
+                redirect('admin', ['tab' => 'settings']);
+
+            case 'request_return':
+                $actor = require_role('customer');
+                store()->requestReturn((int) ($_POST['order_id'] ?? 0), $actor);
+                flash('success', 'Your return request has been submitted.');
+                redirect('account');
+
+            case 'update_return_status':
+                $actor = require_role('admin');
+                store()->updateReturnStatus((int) ($_POST['order_id'] ?? 0), (string) ($_POST['return_status'] ?? ''), $actor);
+                flash('success', 'Return status updated.');
+                redirect('admin', ['tab' => 'orders']);
+
+            case 'mark_pickup_collected':
+                $actor = require_role('admin');
+                store()->markPickupCollected((int) ($_POST['order_id'] ?? 0), $actor);
+                flash('success', 'Order marked as collected from the store.');
+                redirect('admin', ['tab' => 'orders']);
 
             case 'update_admin_profile':
                 $actor = require_role('admin');
@@ -242,6 +360,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 flash('success', 'Your contact details have been updated.');
                 redirect('profile');
 
+            case 'change_customer_password':
+                $actor = require_role('customer');
+                $updated = store()->changeCustomerPassword($_POST, $actor);
+                $_SESSION['auth_version'] = (int) ($updated['auth_version'] ?? 0);
+                flash('success', 'Your password has been changed.');
+                redirect('profile');
+
             case 'update_delivery_partner':
                 $actor = require_role('admin');
                 $partner = store()->updateDeliveryPartner((int) ($_POST['partner_id'] ?? 0), $_POST, $actor);
@@ -264,14 +389,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 } elseif (isset($_POST['default_photo'])) {
                     $attributes['shop_logo'] = null;
                 }
+                foreach (Branding::HERO_IMAGES as $image) {
+                    if (isset($_POST[$image['reset']])) {
+                        $attributes[$image['setting']] = null;
+                        continue;
+                    }
+                    $heroImage = image_uploads()->receive($image['upload']);
+                    if ($heroImage !== null) {
+                        $attributes[$image['setting']] = $heroImage;
+                        $heroOrbitUploads[] = $heroImage;
+                    }
+                }
                 store()->saveBranding($attributes, $actor);
-                flash('success', 'Shop name, logo, and colours saved.');
+                flash('success', 'Shop and homepage settings saved.');
                 redirect('admin', ['tab' => 'settings']);
 
             case 'reset_branding':
                 $actor = require_role('admin');
                 store()->resetBranding($actor);
-                flash('success', 'Default shop name, logo, and colours restored.');
+                flash('success', 'Default store and homepage settings restored.');
                 redirect('admin', ['tab' => 'settings']);
 
             case 'create_delivery_partner':
@@ -308,6 +444,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
     } catch (Throwable $exception) {
         image_uploads()->discard($uploadedImage);
+        foreach ($heroOrbitUploads as $heroOrbitUpload) image_uploads()->discard($heroOrbitUpload);
         if (($_SERVER['HTTP_ACCEPT'] ?? '') === 'application/json') json_response(['error' => 'Unable to complete this action. Refresh and try again.'], 400);
         if (!$exception instanceof RuntimeException || $exception instanceof JsonException || $exception instanceof PDOException) {
             error_log((string) $exception);
@@ -315,7 +452,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         } else {
             flash('error', $exception->getMessage());
         }
-        post_return_page(match ($action) { 'login' => 'login', 'register' => 'register', 'update_customer_profile' => 'profile', 'update_delivery_partner' => 'admin', 'set_demo_access' => 'admin', 'save_branding' => 'admin', 'reset_branding' => 'admin', 'create_delivery_partner' => 'admin', 'add_income' => 'admin', 'update_profile_photo' => 'profile', default => 'home' });
+        post_return_page(match ($action) { 'login' => 'login', 'register' => 'register', 'checkout' => 'checkout', 'update_customer_profile' => 'profile', 'change_customer_password' => 'profile', 'update_delivery_partner' => 'admin', 'set_demo_access' => 'admin', 'save_branding' => 'admin', 'reset_branding' => 'admin', 'create_delivery_partner' => 'admin', 'add_income' => 'admin', 'update_profile_photo' => 'profile', 'request_return' => 'account', 'save_serviceable_pincode' => 'admin', 'toggle_serviceable_pincode' => 'admin', 'remove_serviceable_pincode' => 'admin', 'update_return_status' => 'admin', 'mark_pickup_collected' => 'admin', 'manage_customer_access' => 'admin', 'manage_catalog_item' => 'admin', 'export_customer' => 'admin', 'export_customers' => 'admin', default => 'home' });
     }
 }
 
@@ -327,8 +464,8 @@ if (!in_array($page, $allowedPages, true)) {
 
 switch ($page) {
     case 'product':
-        $product = store()->product((int) ($_GET['id'] ?? 0));
-        if (!$product || !$product['is_active']) { http_response_code(404); exit('Product not found'); }
+        $product = store()->publicProduct((int) ($_GET['id'] ?? 0));
+        if (!$product) { http_response_code(404); exit('Product not found'); }
         $GLOBALS['og_image'] = !empty($product['image_path']) ? url('media', ['image' => $product['image_path']]) : (equipment_asset($product['visual']) ?? '/assets/images/gear.svg');
         render_header($product['name'], 'product');
         echo '<section class="content-section"><div class="product-grid">'; render_product_card($product); echo '</div></section>'; break;

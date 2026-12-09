@@ -15,6 +15,7 @@ function denied(callable $callback, string $message): void {
 }
 try {
     $admin = $repository->user(1); $customer = $repository->user(2); $courier = $repository->user(3);
+    verify($admin['name'] === 'Krish' && $customer['name'] === 'Souvagya' && $courier['name'] === 'Ritam', 'Seeded demo account names match the documented roles');
     $attributes = ['name' => 'New Partner', 'email' => 'partner@example.com', 'phone' => '9876543210', 'password' => 'Partner@123'];
     denied(fn() => $repository->createDeliveryPartner($attributes, $customer), 'Customer cannot provision a partner');
     denied(fn() => $repository->createDeliveryPartner($attributes, $courier), 'Courier cannot provision a partner');
@@ -54,7 +55,13 @@ try {
     $preserve = $repository->product(1); unset($preserve['image_path']);
     $repository->saveProduct($preserve);
     verify($repository->product(1)['image_path'] === $image, 'Omitting a photo preserves it');
-    $address = ['recipient' => 'Rohan', 'phone' => '9876543210', 'address' => 'Test Road', 'city' => 'Kolkata', 'postal_code' => '700001', 'payment_method' => 'cod'];
+    $address = ['recipient' => 'Ritam', 'phone' => '9876543210', 'address' => 'Test Road', 'city' => 'Kolkata', 'postal_code' => '700001', 'payment_method' => 'cod'];
+    foreach (['An', '   ', 'Anne-Marie', 'Avery2'] as $name) {
+        denied(fn() => $repository->createOrder($courier, [1 => 1], array_replace($address, ['recipient' => $name])), 'Checkout recipient names must match the name constraint');
+    }
+    foreach (['5876543210', '987654321', '+91 98765 43210'] as $phone) {
+        denied(fn() => $repository->createOrder($courier, [1 => 1], array_replace($address, ['phone' => $phone])), 'Checkout phone must be exactly 10 digits starting 6–9');
+    }
     $order = $repository->createOrder($courier, [1 => 1], $address);
     verify($order['user_id'] === $courier['id'], 'Courier can purchase');
     verify($order['lines'][0]['image_path'] === $image, 'Receipt keeps its product photo snapshot');
@@ -62,22 +69,41 @@ try {
     denied(fn() => $repository->assignDelivery($order['id'], $courier['id'], $admin), 'Self delivery is blocked');
     $repository->assignDelivery($order['id'], $partner['id'], $admin);
     verify($repository->order($order['id'])['delivery_partner_id'] === $partner['id'], 'Another courier can deliver the purchase');
+    $pickup = $repository->createOrder($customer, [6 => 1], array_replace($address, ['fulfillment_type' => 'store_pickup', 'address' => '', 'city' => '', 'postal_code' => '']));
+    verify($pickup['fulfillment_type'] === 'store_pickup' && $pickup['pickup_status'] === 'Ready for Pickup' && $pickup['shipping'] === 0.0, 'Store pickup is free and does not require a PIN code');
+    verify($pickup['address']['line1'] === $repository->settings()['pickup_address'], 'Pickup address is saved to the order');
+    denied(fn() => $repository->assignDelivery($pickup['id'], $partner['id'], $admin), 'Store pickup cannot be assigned for delivery');
+    denied(fn() => $repository->updateOrderStatus($pickup['id'], 'delivered', $admin, '', $pickup['delivery_code']), 'Store pickup must use the collection action');
+    $collected = $repository->markPickupCollected($pickup['id'], $admin);
+    verify($collected['status'] === 'delivered' && $collected['pickup_status'] === 'Collected' && $collected['delivered_at'] !== null, 'Store collection closes the order and starts return eligibility');
+    verify($repository->requestReturn($pickup['id'], $customer)['return_status'] === 'Requested', 'Collected orders allow a return request within seven days');
+    denied(fn() => $repository->requestReturn($pickup['id'], $customer), 'Duplicate return requests are rejected');
+    verify($repository->updateReturnStatus($pickup['id'], 'Approved', $admin)['return_status'] === 'Approved', 'Admin can resolve return requests');
+    $repository->togglePincode('700001', $admin);
+    denied(fn() => $repository->createOrder($customer, [1 => 1], $address), 'Inactive delivery PIN code is rejected');
+    $repository->togglePincode('700001', $admin);
     $repository->saveProduct(array_replace($repository->product(1), ['image_path' => null]));
     verify($repository->product(1)['image_path'] === null, 'Product default can be restored');
     verify($repository->order($order['id'])['lines'][0]['image_path'] === $image, 'Reset does not alter past receipts');
     denied(fn() => $repository->saveProduct(array_replace($repository->product(1), ['image_path' => 'http://example.com/a.png'])), 'Untrusted image path rejected');
 
     $oldOrderName = $repository->order(1)['customer_name'];
-    $contact = ['name' => 'Ananya Updated', 'email' => 'ANANYA.NEW@example.com', 'phone' => '+91 98765 43210', 'id' => 1, 'role' => 'admin'];
+    $contact = ['name' => 'Souvagya Updated', 'email' => 'SOUVAGYA.NEW@example.com', 'phone' => '9876543210', 'id' => 1, 'role' => 'admin'];
     $updated = $repository->updateCustomerProfile($contact, $customer);
     verify($updated['id'] === 2 && $updated['role'] === 'customer', 'Customer edits only their own permitted fields');
-    verify($updated['email'] === 'ananya.new@example.com', 'Updated email normalized');
-    verify($repository->authenticate('ananya.new@example.com', 'Customer@123')['id'] === 2, 'Customer can sign in with updated email');
+    verify($updated['email'] === 'souvagya.new@example.com', 'Updated email normalized');
+    verify($repository->authenticate('souvagya.new@example.com', 'Customer@123')['id'] === 2, 'Customer can sign in with updated email');
     verify($repository->authenticate($customer['email'], 'Customer@123') === null, 'Old email no longer signs in');
     verify($repository->order(1)['customer_name'] === $oldOrderName, 'Customer edit preserves historical receipts');
     denied(fn() => $repository->updateCustomerProfile($contact, $courier), 'Courier cannot edit own contact details');
     denied(fn() => $repository->updateCustomerProfile(array_replace($contact, ['email' => $admin['email']]), $customer), 'Duplicate contact email rejected');
     denied(fn() => $repository->updateCustomerProfile(array_replace($contact, ['phone' => 'abcdefghi']), $customer), 'Invalid contact phone rejected');
+    foreach (['An', '   ', 'Anne-Marie', 'Avery2'] as $name) {
+        denied(fn() => $repository->updateCustomerProfile(array_replace($contact, ['name' => $name]), $customer), 'Names must contain 3–50 letters and spaces and at least one letter');
+    }
+    foreach (['5876543210', '987654321', '+91 98765 43210'] as $phone) {
+        denied(fn() => $repository->updateCustomerProfile(array_replace($contact, ['phone' => $phone]), $customer), 'Phone numbers must be exactly 10 digits starting 6–9');
+    }
     $partnerContact = ['name' => 'Partner Updated', 'email' => 'updated.partner@example.com', 'phone' => '9876543210', 'password' => 'Changed@123', 'role' => 'admin'];
     denied(fn() => $repository->updateDeliveryPartner(3, $partnerContact, $customer), 'Customer cannot edit partner details');
     denied(fn() => $repository->updateDeliveryPartner(3, $partnerContact, $courier), 'Courier cannot edit partner details');
@@ -101,11 +127,22 @@ try {
     denied(fn() => $repository->saveBranding(['shop_logo' => '../secret.php'], $admin), 'Unsafe logo rejected');
     denied(fn() => $repository->saveBranding(['shop_name' => ''], $admin), 'Empty shop name rejected');
     denied(fn() => $repository->saveBranding(['text_color' => '#ffffff'], $admin), 'Unreadable text colour rejected');
+    $repository->saveBranding(['hero_orbit_style' => 'clean', 'hero_orbit_center_image' => $image], $admin);
+    verify($repository->settings()['hero_orbit_style'] === 'clean' && $repository->settings()['hero_orbit_center_image'] === $image, 'Hero orbit style and image settings persist');
+    $repository->saveBranding(['hero_kicker' => 'Play your way', 'hero_dispatch_value' => '24h'], $admin);
+    verify($repository->settings()['hero_kicker'] === 'Play your way' && $repository->settings()['hero_dispatch_value'] === '24h', 'Hero copy and stats persist');
+    verify(Branding::heroOrbitStyle([]) === 'default' && Branding::heroImageUrl([], 'center') === '/assets/images/football.svg', 'Missing hero settings fall back to default style and image');
+    verify(Branding::heroImageUrl(['hero_orbit_center_image' => $image], 'center') === '/assets/images/football.svg', 'Missing uploaded image falls back to default asset');
+    denied(fn() => $repository->saveBranding(['hero_orbit_style' => 'unexpected'], $admin), 'Unknown hero orbit style rejected');
+    denied(fn() => $repository->saveBranding(['hero_orbit_center_image' => '../outside.png'], $admin), 'Unsafe hero orbit image name rejected');
+    denied(fn() => $repository->saveBranding(['hero_kicker' => ['invalid']], $admin), 'Hero text rejects non-string values');
     $repository->saveBranding(['shop_name' => 'Orbit Updated'], $admin);
     verify($repository->settings()['shop_logo'] === $image, 'Editing shop name preserves logo');
     denied(fn() => $repository->resetBranding($customer), 'Default branding reset is admin only');
     $repository->resetBranding($admin);
-    verify($repository->settings()['shop_name'] === SG_NAME && $repository->settings()['shop_logo'] === null, 'Branding reset restores defaults');
+    verify($repository->settings()['shop_name'] === SG_NAME && $repository->settings()['shop_logo'] === null
+        && $repository->settings()['hero_orbit_style'] === 'default' && $repository->settings()['hero_orbit_center_image'] === null,
+        'Branding reset restores default store and hero graphics');
     verify($repository->settings()['tax_rate'] === $tax, 'Reset preserves financial settings');
 
     $cancelOrder = $repository->createOrder($repository->user(2), [6 => 1], $address);
