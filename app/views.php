@@ -415,7 +415,7 @@ function render_checkout_page(array $user): void
                     <label>PIN code<input name="postal_code" required pattern="[1-9][0-9]{5}" maxlength="6" placeholder="700001" inputmode="numeric" autocomplete="postal-code"></label>
                 </div>
                 <div class="form-grid two">
-                    <label>Recipient name<input name="recipient" required pattern="(?=.*[A-Za-z])[A-Za-z ]{3,50}" minlength="3" maxlength="50" title="Use 3–50 letters and spaces, with at least one letter. Example: Ananya Roy." placeholder="Ananya Roy" value="<?= h($user['name']) ?>" autocomplete="name"></label>
+                    <label>Recipient name<input name="recipient" required pattern="(?=.*[A-Za-z])[A-Za-z ]{3,50}" minlength="3" maxlength="50" title="Use 3–50 letters and spaces, with at least one letter. Example: Souvagya." placeholder="Souvagya" value="<?= h($user['name']) ?>" autocomplete="name"></label>
                     <label>Phone number<input type="tel" name="phone" required pattern="[6-9][0-9]{9}" maxlength="10" title="Enter 10 digits starting with 6, 7, 8, or 9. Example: 9876543210." placeholder="9876543210" value="<?= h($phoneDigits) ?>" inputmode="numeric" autocomplete="tel"></label>
                 </div>
                 <div class="pickup-details" data-pickup-details hidden><strong>Store pickup location</strong><p><?= h(shop_settings()['pickup_address']) ?></p><?php if ($pickupMapUrl): ?><a class="text-link" href="<?= h($pickupMapUrl) ?>" target="_blank" rel="noopener noreferrer">Open in Google Maps ↗</a><?php endif; ?><small>We’ll notify you when the order is ready to collect.</small></div>
@@ -510,7 +510,7 @@ function render_register_page(): void
                     <?= csrf_field() ?>
                     <input type="hidden" name="action" value="register"><input type="hidden" name="return_page" value="register">
                     <div class="form-grid two">
-                        <label>Full name<input type="text" name="name" required pattern="(?=.*[A-Za-z])[A-Za-z ]{3,50}" minlength="3" maxlength="50" title="Use 3–50 letters and spaces, with at least one letter. Example: Ananya Roy." autocomplete="name" placeholder="Krish"></label>
+                        <label>Full name<input type="text" name="name" required pattern="(?=.*[A-Za-z])[A-Za-z ]{3,50}" minlength="3" maxlength="50" title="Use 3–50 letters and spaces, with at least one letter. Example: Souvagya." autocomplete="name" placeholder="Krish"></label>
                         <label>Phone number<input type="tel" name="phone" required pattern="[6-9][0-9]{9}" maxlength="10" title="Enter 10 digits starting with 6, 7, 8, or 9. Example: 9876543210." inputmode="numeric" autocomplete="tel" placeholder="9876543211"></label>
                     </div>
                     <label>Email address<input type="email" name="email" required autocomplete="email" placeholder="you@example.com"></label>

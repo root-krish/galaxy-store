@@ -214,7 +214,7 @@ with tempfile.TemporaryDirectory(prefix='galaxy-http-') as directory:
 
             # A delivery partner shops as a buyer, with a separate personal order view.
             check('Secure checkout' in courier.post(action='add_to_cart', product_id=1, quantity=1, return_page='cart')[1], 'Delivery partner has a checkout link')
-            _, purchase_body, purchase_url = courier.post(action='checkout', recipient='Rohan', phone='9876543210', address='Test Road', city='Kolkata', postal_code='700001', payment_method='cod', return_page='checkout')
+            _, purchase_body, purchase_url = courier.post(action='checkout', recipient='Ritam', phone='9876543210', address='Test Road', city='Kolkata', postal_code='700001', payment_method='cod', return_page='checkout')
             purchase = json.loads(data_path.read_text())['orders'][-1]
             check('/invoice' in purchase_url and 'DELIVERY VERIFICATION CODE' in purchase_body, 'Courier gets own purchase receipt and buyer verification code')
             check(product_image in purchase_body, 'Receipt displays product photo')
@@ -242,7 +242,7 @@ with tempfile.TemporaryDirectory(prefix='galaxy-http-') as directory:
             guest.post(**{**contact, 'email': 'admin@sportsgalaxy.local'})
             check(next(u for u in json.loads(data_path.read_text())['users'] if u['id']==2)['email'] == 'updated.customer@example.com', 'Duplicate email does not overwrite contact details')
             courier.post(**contact)
-            check(next(u for u in json.loads(data_path.read_text())['users'] if u['id']==3)['name']=='Rohan Das', 'Courier cannot use the customer contact editor')
+            check(next(u for u in json.loads(data_path.read_text())['users'] if u['id']==3)['name']=='Ritam', 'Courier cannot use the customer contact editor')
             partner_edit = dict(action='update_delivery_partner', partner_id=created_partner['id'], name='Edited Partner', email='edited.partner@example.com', phone='9876543210', password='NewPartner@123', return_page='admin', return_tab='partners')
             guest.post(**partner_edit)
             courier.post(**partner_edit)
@@ -305,10 +305,10 @@ with tempfile.TemporaryDirectory(prefix='galaxy-http-') as directory:
             check('manager@example.com' in manager.request('/?page=admin&tab=admins')[1], 'Administrator directory renders')
             admin_contact = dict(action='update_admin_profile', name='Store Manager Updated', email='manager.updated@example.com', phone='9876543211', id=1, role='customer', return_page='profile')
             guest.post(**admin_contact)
-            check(json.loads(data_path.read_text())['users'][0]['name']=='Aarav Mehta', 'Customer cannot edit admin profile')
+            check(json.loads(data_path.read_text())['users'][0]['name']=='Krish', 'Customer cannot edit admin profile')
             manager.post(**admin_contact)
             changed_manager = next(u for u in json.loads(data_path.read_text())['users'] if u['id']==manager_record['id'])
-            check(changed_manager['name']=='Store Manager Updated' and changed_manager['role']=='admin' and json.loads(data_path.read_text())['users'][0]['name']=='Aarav Mehta', 'Admin edits own details without targeting another account or changing role')
+            check(changed_manager['name']=='Store Manager Updated' and changed_manager['role']=='admin' and json.loads(data_path.read_text())['users'][0]['name']=='Krish', 'Admin edits own details without targeting another account or changing role')
             manager.post(action='logout')
             manager.request('/?page=login')
             check('/admin' in manager.post(action='login', email='manager.updated@example.com', password='Manager@123')[2], 'Admin can sign in using updated email')

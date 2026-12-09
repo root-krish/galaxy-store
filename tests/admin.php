@@ -92,7 +92,7 @@ try {
         && $repository->products(null, $category['id']) === [], 'Hiding a category removes its products from the storefront');
     verify($repository->publicProduct($product['id']) === null, 'Products assigned to a hidden category cannot be opened directly');
     denied(fn() => $repository->toggleWishlist($customer, $product['id']), 'Products in hidden categories cannot be added to a wishlist');
-    denied(fn() => $repository->createOrder($customer, [$product['id'] => 1], ['recipient' => 'Ananya Roy', 'phone' => '9876543210', 'address' => '18 Lake View Road', 'city' => 'Kolkata', 'postal_code' => '700029', 'payment_method' => 'cod']), 'Products in hidden categories cannot be checked out');
+    denied(fn() => $repository->createOrder($customer, [$product['id'] => 1], ['recipient' => 'Souvagya', 'phone' => '9876543210', 'address' => '18 Lake View Road', 'city' => 'Kolkata', 'postal_code' => '700029', 'payment_method' => 'cod']), 'Products in hidden categories cannot be checked out');
     denied(fn() => $repository->manageCatalogItem('category', $category['id'], 'permanent_delete', 'Remove category', $admin), 'Category deletion is blocked while products reference it');
     $hiddenCategory = $repository->saveCategory(array_replace($hiddenCategory, ['name' => 'Water Sports Archive']), $admin);
     verify(!$hiddenCategory['is_active'], 'Editing a hidden category preserves its hidden state');

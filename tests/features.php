@@ -15,6 +15,7 @@ function denied(callable $callback, string $message): void {
 }
 try {
     $admin = $repository->user(1); $customer = $repository->user(2); $courier = $repository->user(3);
+    verify($admin['name'] === 'Krish' && $customer['name'] === 'Souvagya' && $courier['name'] === 'Ritam', 'Seeded demo account names match the documented roles');
     $attributes = ['name' => 'New Partner', 'email' => 'partner@example.com', 'phone' => '9876543210', 'password' => 'Partner@123'];
     denied(fn() => $repository->createDeliveryPartner($attributes, $customer), 'Customer cannot provision a partner');
     denied(fn() => $repository->createDeliveryPartner($attributes, $courier), 'Courier cannot provision a partner');
@@ -54,7 +55,7 @@ try {
     $preserve = $repository->product(1); unset($preserve['image_path']);
     $repository->saveProduct($preserve);
     verify($repository->product(1)['image_path'] === $image, 'Omitting a photo preserves it');
-    $address = ['recipient' => 'Rohan', 'phone' => '9876543210', 'address' => 'Test Road', 'city' => 'Kolkata', 'postal_code' => '700001', 'payment_method' => 'cod'];
+    $address = ['recipient' => 'Ritam', 'phone' => '9876543210', 'address' => 'Test Road', 'city' => 'Kolkata', 'postal_code' => '700001', 'payment_method' => 'cod'];
     foreach (['An', '   ', 'Anne-Marie', 'Avery2'] as $name) {
         denied(fn() => $repository->createOrder($courier, [1 => 1], array_replace($address, ['recipient' => $name])), 'Checkout recipient names must match the name constraint');
     }
@@ -87,11 +88,11 @@ try {
     denied(fn() => $repository->saveProduct(array_replace($repository->product(1), ['image_path' => 'http://example.com/a.png'])), 'Untrusted image path rejected');
 
     $oldOrderName = $repository->order(1)['customer_name'];
-    $contact = ['name' => 'Ananya Updated', 'email' => 'ANANYA.NEW@example.com', 'phone' => '9876543210', 'id' => 1, 'role' => 'admin'];
+    $contact = ['name' => 'Souvagya Updated', 'email' => 'SOUVAGYA.NEW@example.com', 'phone' => '9876543210', 'id' => 1, 'role' => 'admin'];
     $updated = $repository->updateCustomerProfile($contact, $customer);
     verify($updated['id'] === 2 && $updated['role'] === 'customer', 'Customer edits only their own permitted fields');
-    verify($updated['email'] === 'ananya.new@example.com', 'Updated email normalized');
-    verify($repository->authenticate('ananya.new@example.com', 'Customer@123')['id'] === 2, 'Customer can sign in with updated email');
+    verify($updated['email'] === 'souvagya.new@example.com', 'Updated email normalized');
+    verify($repository->authenticate('souvagya.new@example.com', 'Customer@123')['id'] === 2, 'Customer can sign in with updated email');
     verify($repository->authenticate($customer['email'], 'Customer@123') === null, 'Old email no longer signs in');
     verify($repository->order(1)['customer_name'] === $oldOrderName, 'Customer edit preserves historical receipts');
     denied(fn() => $repository->updateCustomerProfile($contact, $courier), 'Courier cannot edit own contact details');

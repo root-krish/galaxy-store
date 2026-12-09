@@ -96,7 +96,7 @@ function render_contact_fields(array $user): void
     $phoneDigits = preg_replace('/[^0-9]/', '', (string) ($user['phone'] ?? '')) ?? '';
     if (str_starts_with($phoneDigits, '91') && strlen($phoneDigits) === 12) $phoneDigits = substr($phoneDigits, 2);
     ?>
-    <label>Full name<input name="name" required pattern="(?=.*[A-Za-z])[A-Za-z ]{3,50}" minlength="3" maxlength="50" title="Use 3–50 letters and spaces, with at least one letter. Example: Ananya Roy." autocomplete="name" value="<?= h($user['name'] ?? '') ?>"></label>
+    <label>Full name<input name="name" required pattern="(?=.*[A-Za-z])[A-Za-z ]{3,50}" minlength="3" maxlength="50" title="Use 3–50 letters and spaces, with at least one letter. Example: Souvagya." autocomplete="name" value="<?= h($user['name'] ?? '') ?>"></label>
     <label>Email address<input type="email" name="email" required maxlength="190" autocomplete="email" value="<?= h($user['email'] ?? '') ?>"></label>
     <label>Phone number<input type="tel" name="phone" required pattern="[6-9][0-9]{9}" maxlength="10" title="Enter 10 digits starting with 6, 7, 8, or 9. Example: 9876543210." inputmode="numeric" autocomplete="tel" value="<?= h($phoneDigits) ?>"></label>
     <?php

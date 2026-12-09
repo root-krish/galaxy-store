@@ -226,7 +226,7 @@ final class Store
         $email = mb_strtolower(trim((string) ($attributes['email'] ?? '')));
         $phone = trim((string) ($attributes['phone'] ?? ''));
         if (preg_match('/^(?=.*[a-zA-Z])[a-zA-Z ]{3,50}$/D', $name) !== 1) {
-            throw new RuntimeException('Enter a name using 3–50 letters and spaces, for example Ananya Roy.');
+            throw new RuntimeException('Enter a name using 3–50 letters and spaces, for example Souvagya.');
         }
         if (preg_match('/^[6-9][0-9]{9}$/D', $phone) !== 1) {
             throw new RuntimeException('Enter a 10-digit Indian mobile number starting with 6–9, for example 9876543210.');
@@ -436,7 +436,7 @@ final class Store
             $fulfillmentType = ($checkout['fulfillment_type'] ?? 'delivery') === 'store_pickup' ? 'store_pickup' : 'delivery';
             $postalCode = trim((string) ($checkout['postal_code'] ?? ''));
             if (preg_match('/^(?=.*[a-zA-Z])[a-zA-Z ]{3,50}$/D', $recipient) !== 1) {
-                throw new RuntimeException('Enter a name using 3–50 letters and spaces, for example Ananya Roy.');
+                throw new RuntimeException('Enter a name using 3–50 letters and spaces, for example Souvagya.');
             }
             if (preg_match('/^[6-9][0-9]{9}$/D', $phone) !== 1) {
                 throw new RuntimeException('Enter a 10-digit Indian mobile number starting with 6–9, for example 9876543210.');
@@ -1175,9 +1175,9 @@ final class Store
                 ['id' => 5, 'name' => 'Outdoor', 'icon' => '🚴', 'color' => 'pink'],
             ],
             'users' => [
-                ['id' => 1, 'name' => 'Aarav Mehta', 'email' => 'admin@sportsgalaxy.local', 'phone' => '+91 98765 40001', 'role' => 'admin', 'password_hash' => password_hash('Admin@123', PASSWORD_DEFAULT), 'is_active' => true, 'created_at' => $now],
-                ['id' => 2, 'name' => 'Ananya Roy', 'email' => 'customer@sportsgalaxy.local', 'phone' => '+91 98765 40002', 'role' => 'customer', 'password_hash' => password_hash('Customer@123', PASSWORD_DEFAULT), 'is_active' => true, 'created_at' => $now],
-                ['id' => 3, 'name' => 'Rohan Das', 'email' => 'delivery@sportsgalaxy.local', 'phone' => '+91 98765 40003', 'role' => 'delivery', 'password_hash' => password_hash('Delivery@123', PASSWORD_DEFAULT), 'is_active' => true, 'created_at' => $now],
+                ['id' => 1, 'name' => 'Krish', 'email' => 'admin@sportsgalaxy.local', 'phone' => '+91 98765 40001', 'role' => 'admin', 'password_hash' => password_hash('Admin@123', PASSWORD_DEFAULT), 'is_active' => true, 'created_at' => $now],
+                ['id' => 2, 'name' => 'Souvagya', 'email' => 'customer@sportsgalaxy.local', 'phone' => '+91 98765 40002', 'role' => 'customer', 'password_hash' => password_hash('Customer@123', PASSWORD_DEFAULT), 'is_active' => true, 'created_at' => $now],
+                ['id' => 3, 'name' => 'Ritam', 'email' => 'delivery@sportsgalaxy.local', 'phone' => '+91 98765 40003', 'role' => 'delivery', 'password_hash' => password_hash('Delivery@123', PASSWORD_DEFAULT), 'is_active' => true, 'created_at' => $now],
             ],
             'products' => [
                 ['id' => 1, 'sku' => 'SG-FB-001', 'name' => 'Astro Vision Football', 'brand' => 'NIVIA', 'category_id' => 1, 'description' => 'Match-ready hand-stitched football with a durable PU cover.', 'price' => 1299, 'cost' => 650, 'stock' => 14, 'min_stock' => 5, 'restock_date' => null, 'visual' => '⚽', 'featured' => true, 'is_active' => true],
@@ -1196,8 +1196,8 @@ final class Store
             'orders' => [
                 [
                     'id' => 1, 'number' => 'SG-' . date('Ymd', strtotime('-2 days')) . '-0001', 'tracking_code' => 'TRK' . date('ymd', strtotime('-2 days')) . '00001',
-                    'user_id' => 2, 'customer_name' => 'Ananya Roy', 'customer_email' => 'customer@sportsgalaxy.local',
-                    'address' => ['recipient' => 'Ananya Roy', 'phone' => '+91 98765 40002', 'line1' => '18 Lake View Road', 'city' => 'Kolkata', 'postal_code' => '700029'],
+                    'user_id' => 2, 'customer_name' => 'Souvagya', 'customer_email' => 'customer@sportsgalaxy.local',
+                    'address' => ['recipient' => 'Souvagya', 'phone' => '+91 98765 40002', 'line1' => '18 Lake View Road', 'city' => 'Kolkata', 'postal_code' => '700029'],
                     'lines' => [
                         ['product_id' => 1, 'sku' => 'SG-FB-001', 'name' => 'Astro Vision Football', 'brand' => 'NIVIA', 'visual' => '⚽', 'unit_price' => 1299, 'unit_cost' => 650, 'quantity' => 1, 'line_total' => 1299],
                         ['product_id' => 6, 'sku' => 'SG-FN-011', 'name' => 'Pulse Flex Yoga Mat', 'brand' => 'CULT', 'visual' => '🧘', 'unit_price' => 899, 'unit_cost' => 390, 'quantity' => 1, 'line_total' => 899],
@@ -1207,16 +1207,16 @@ final class Store
                     'delivered_at' => $yesterday, 'return_status' => 'None',
                     'delivery_events' => [
                         ['status' => 'placed', 'note' => 'Order received and queued for confirmation.', 'at' => $twoDaysAgo, 'actor' => 'Sports Galaxy'],
-                        ['status' => 'packed', 'note' => 'Your sports essentials are packed and ready to dispatch.', 'at' => date('Y-m-d H:i:s', strtotime('-2 days 18:00')), 'actor' => 'Aarav Mehta'],
-                        ['status' => 'out_for_delivery', 'note' => 'Your delivery partner is on the way.', 'at' => date('Y-m-d H:i:s', strtotime('-1 day 09:10')), 'actor' => 'Rohan Das'],
-                        ['status' => 'delivered', 'note' => 'Order delivered successfully. Enjoy the game!', 'at' => $yesterday, 'actor' => 'Rohan Das'],
+                        ['status' => 'packed', 'note' => 'Your sports essentials are packed and ready to dispatch.', 'at' => date('Y-m-d H:i:s', strtotime('-2 days 18:00')), 'actor' => 'Krish'],
+                        ['status' => 'out_for_delivery', 'note' => 'Your delivery partner is on the way.', 'at' => date('Y-m-d H:i:s', strtotime('-1 day 09:10')), 'actor' => 'Ritam'],
+                        ['status' => 'delivered', 'note' => 'Order delivered successfully. Enjoy the game!', 'at' => $yesterday, 'actor' => 'Ritam'],
                     ],
                     'created_at' => $twoDaysAgo, 'updated_at' => $yesterday,
                 ],
                 [
                     'id' => 2, 'number' => 'SG-' . date('Ymd') . '-0002', 'tracking_code' => 'TRK' . date('ymd') . '00002',
-                    'user_id' => 2, 'customer_name' => 'Ananya Roy', 'customer_email' => 'customer@sportsgalaxy.local',
-                    'address' => ['recipient' => 'Ananya Roy', 'phone' => '+91 98765 40002', 'line1' => '18 Lake View Road', 'city' => 'Kolkata', 'postal_code' => '700029'],
+                    'user_id' => 2, 'customer_name' => 'Souvagya', 'customer_email' => 'customer@sportsgalaxy.local',
+                    'address' => ['recipient' => 'Souvagya', 'phone' => '+91 98765 40002', 'line1' => '18 Lake View Road', 'city' => 'Kolkata', 'postal_code' => '700029'],
                     'lines' => [
                         ['product_id' => 5, 'sku' => 'SG-RC-006', 'name' => 'Velocity 700 Racket', 'brand' => 'YONEX', 'visual' => '🏸', 'unit_price' => 2499, 'unit_cost' => 1250, 'quantity' => 1, 'line_total' => 2499],
                     ],
@@ -1225,21 +1225,21 @@ final class Store
                     'delivered_at' => null, 'return_status' => 'None',
                     'delivery_events' => [
                         ['status' => 'placed', 'note' => 'Order received and queued for confirmation.', 'at' => date('Y-m-d H:i:s', strtotime('today 08:45')), 'actor' => 'Sports Galaxy'],
-                        ['status' => 'assigned', 'note' => 'Assigned to Rohan Das for delivery.', 'at' => date('Y-m-d H:i:s', strtotime('today 10:20')), 'actor' => 'Aarav Mehta'],
+                        ['status' => 'assigned', 'note' => 'Assigned to Ritam for delivery.', 'at' => date('Y-m-d H:i:s', strtotime('today 10:20')), 'actor' => 'Krish'],
                     ],
                     'created_at' => date('Y-m-d H:i:s', strtotime('today 08:45')), 'updated_at' => date('Y-m-d H:i:s', strtotime('today 10:20')),
                 ],
             ],
             'incomes' => [],
             'expenses' => [
-                ['id' => 1, 'date' => date('Y-m-d', strtotime('first day of this month')), 'category' => 'Store operations', 'description' => 'Monthly hosting and utilities', 'amount' => 2400, 'recorded_by' => 'Aarav Mehta', 'created_at' => $now],
-                ['id' => 2, 'date' => date('Y-m-d', strtotime('-3 days')), 'category' => 'Delivery', 'description' => 'Local delivery fuel allowance', 'amount' => 680, 'recorded_by' => 'Aarav Mehta', 'created_at' => $now],
+                ['id' => 1, 'date' => date('Y-m-d', strtotime('first day of this month')), 'category' => 'Store operations', 'description' => 'Monthly hosting and utilities', 'amount' => 2400, 'recorded_by' => 'Krish', 'created_at' => $now],
+                ['id' => 2, 'date' => date('Y-m-d', strtotime('-3 days')), 'category' => 'Delivery', 'description' => 'Local delivery fuel allowance', 'amount' => 680, 'recorded_by' => 'Krish', 'created_at' => $now],
             ],
             'inventory_movements' => [],
             'catalog_events' => [],
             'notifications' => [
                 ['id' => 1, 'user_id' => null, 'type' => 'low_stock', 'title' => '3 products need attention', 'body' => 'Prolite Bat, Swift Run X Trainers and Impact Boxing Gloves are below their set threshold.', 'created_at' => $now],
-                ['id' => 2, 'user_id' => 2, 'type' => 'delivery', 'title' => 'Racket delivery assigned', 'body' => 'Rohan will bring SG-' . date('Ymd') . '-0002 to you today.', 'created_at' => $now],
+                ['id' => 2, 'user_id' => 2, 'type' => 'delivery', 'title' => 'Racket delivery assigned', 'body' => 'Ritam will bring SG-' . date('Ymd') . '-0002 to you today.', 'created_at' => $now],
             ],
         ];
     }
